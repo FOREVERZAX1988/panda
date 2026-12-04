@@ -390,5 +390,6 @@ void self_test_tick(void) {
     fault_occurred_value(FAULT_DMA, dma_err);
   }
 }
+#endif  // STM32F4
 
 #endif  // BOARD_DRIVERS_SELF_TEST_H
