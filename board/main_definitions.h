@@ -1,4 +1,5 @@
-#pragma once
+#ifndef BOARD_MAIN_DEFINITIONS_H
+#define BOARD_MAIN_DEFINITIONS_H
 
 #include "main_declarations.h"
 
@@ -19,3 +20,4 @@ bool siren_enabled = false;
 
 // led state
 bool green_led_enabled = false;
+#endif  // BOARD_MAIN_DEFINITIONS_H

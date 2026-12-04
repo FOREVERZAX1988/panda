@@ -1,4 +1,5 @@
-#pragma once
+#ifndef BOARD_DRIVERS_FAN_H
+#define BOARD_DRIVERS_FAN_H
 
 #include "board/drivers/drivers.h"
 
@@ -79,3 +80,5 @@ void fan_tick(void) {
 #endif
   }
 }
+
+#endif  // BOARD_DRIVERS_FAN_H
