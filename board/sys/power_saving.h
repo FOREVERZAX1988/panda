@@ -176,5 +176,6 @@ static void enter_stop_mode(void) {
 
   NVIC_SystemReset();
 }
+#endif  // STM32F4
 
 #endif  // BOARD_SYS_POWER_SAVING_H
