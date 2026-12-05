@@ -1,4 +1,5 @@
-#pragma once
+#ifndef BOARD_SYS_POWER_SAVING_H
+#define BOARD_SYS_POWER_SAVING_H
 
 #include "board/sys/sys.h"
 
@@ -91,6 +92,9 @@ static void enter_stop_mode(void) {
   ADC2->CR &= ~(ADC_CR_ADEN);
   ADC2->CR |= ADC_CR_DEEPPWD;
 
+  // disable DACs
+  sound_stop_dac();
+
   // disable DTS
   register_clear_bits(&(DTS->CFGR1), DTS_CFGR1_TS1_START);
   register_clear_bits(&(DTS->CFGR1), DTS_CFGR1_TS1_EN);
@@ -172,4 +176,6 @@ static void enter_stop_mode(void) {
 
   NVIC_SystemReset();
 }
-#endif
+#endif  // STM32F4
+
+#endif  // BOARD_SYS_POWER_SAVING_H

@@ -43,7 +43,7 @@ fault_cfsr = 0x10003FF4;
 fault_addr = 0x10003FF0;
 fault_pc = 0x10003FEC;
 _estack = 0x2001FFFC;    /* end of 128K RAM on AHB bus*/
-_app_start = 0x08004000; /* Reserve Sector 0(16K) for bootloader */
+app_start = 0x08004000; /* Reserve Sector 0(16K) for bootloader */
 
 /* Generate a link error if heap and stack don't fit into RAM */
 _Min_Heap_Size = 0;      /* required amount of heap  */
