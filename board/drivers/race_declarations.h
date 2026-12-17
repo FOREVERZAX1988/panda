@@ -49,6 +49,15 @@ static inline uint32_t race_hw_errors(uint8_t bus) {
   (void)bus;
   return 0U;
 }
+#else
+  // Host builds (libpanda tests): no STM32 arch is defined. libpanda/panda.c
+  // implements all of these against its message-RAM stub, so declarations only.
+  bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo);
+  bool race_hw_resend(uint8_t bus, uint8_t buf);
+  bool race_hw_pending(uint8_t bus, uint8_t buf);
+  void race_hw_cancel(uint8_t bus, uint8_t buf);
+  void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
+  uint32_t race_hw_errors(uint8_t bus);
 #endif  // STM32H7 / STM32F4 / host tests
 
 // Called by the hardware side and the USB requests.
