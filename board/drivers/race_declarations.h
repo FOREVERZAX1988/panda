@@ -14,12 +14,42 @@
 #define RACE_BUF_SHADOW RACE_BUFS  // the shadow slot's copy (race_shadow.h)
 #define RACE_TIMER_FIRE 0U  // a delayed fire
 #define RACE_TIMER_HOLD 1U  // the start of a hold
-bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo);
+// The FDCAN hardware side lives in race_hw.h, which only fdcan.h includes (STM32H7). The bxcan
+// (STM32F4) has none of it -- no dedicated TX buffers, no second compare channel -- but the race
+// logic still compiles for both architectures, so on the F4 these are static inline stubs that
+// never queue, never hold and never fire: the same state a slot without a hold produces. The
+// timer hooks below stay, their callers gate on race_hw_send already having failed.
+#ifdef STM32H7
+bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo);  // real ones in race_hw.h
 bool race_hw_resend(uint8_t bus, uint8_t buf);
 bool race_hw_pending(uint8_t bus, uint8_t buf);
 void race_hw_cancel(uint8_t bus, uint8_t buf);
 void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
 uint32_t race_hw_errors(uint8_t bus);  // bus errors counted so far
+#elif defined(STM32F4)
+static inline bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo) {
+  (void)bus; (void)buf; (void)pkt; (void)echo;
+  return false;
+}
+static inline bool race_hw_resend(uint8_t bus, uint8_t buf) {
+  (void)bus; (void)buf;
+  return false;
+}
+static inline bool race_hw_pending(uint8_t bus, uint8_t buf) {
+  (void)bus; (void)buf;
+  return false;
+}
+static inline void race_hw_cancel(uint8_t bus, uint8_t buf) {
+  (void)bus; (void)buf;
+}
+static inline void race_hw_timer_arm(uint8_t timer, uint32_t at_us) {
+  (void)timer; (void)at_us;
+}
+static inline uint32_t race_hw_errors(uint8_t bus) {
+  (void)bus;
+  return 0U;
+}
+#endif  // STM32H7 / STM32F4 / host tests
 
 // Called by the hardware side and the USB requests.
 void race_timer_fire(void);
@@ -57,5 +87,7 @@ extern race_telemetry_t race_telemetry;
 
 // The slot of the last frame seen, for the timers (set in race.h's race_rx).
 extern const RaceSlot *race_cur_slot;
+
+
 
 #endif  // BOARD_DRIVERS_RACE_DECLARATIONS_H

@@ -8,8 +8,8 @@
 
 // openpilot's last frame for the shadow slot
 static CANPacket_t shadow_op;
-static uint32_t shadow_op_ts = 0U;
-static bool shadow_op_held = false;
+static __attribute__((unused)) uint32_t shadow_op_ts = 0U;
+static __attribute__((unused)) bool shadow_op_held = false;
 
 // ---- shadowing
 //
@@ -20,12 +20,12 @@ static bool shadow_op_held = false;
 // bus only for as long as ours takes to win it. A copy still pending when the sender's next frame
 // comes is not replaced. A mode without a slot changes nothing here.
 
-static bool shadow_is(const ShadowSlot *slot, const CANPacket_t *msg, uint8_t bus_number) {
+static __attribute__((unused)) bool shadow_is(const ShadowSlot *slot, const CANPacket_t *msg, uint8_t bus_number) {
   return (slot != NULL) && (msg->extended == 0U) && (msg->addr == slot->addr) && (bus_number == slot->bus);
 }
 
 // can_send: true when the frame was kept for the slot, so it is not queued.
-static bool shadow_hold(const ShadowSlot *slot, const CANPacket_t *to_push, uint8_t bus_number) {
+static __attribute__((unused)) bool shadow_hold(const ShadowSlot *slot, const CANPacket_t *to_push, uint8_t bus_number) {
   bool held = shadow_is(slot, to_push, bus_number);
   if (held) {
     ENTER_CRITICAL();
@@ -38,7 +38,7 @@ static bool shadow_hold(const ShadowSlot *slot, const CANPacket_t *to_push, uint
 }
 
 // can_rx, for every frame received on any bus: the sender's frame for the slot is followed by the copy.
-static void shadow_rx(const ShadowSlot *slot, const CANPacket_t *rx, uint8_t bus_number) {
+static __attribute__((unused)) void shadow_rx(const ShadowSlot *slot, const CANPacket_t *rx, uint8_t bus_number) {
   if (slot == NULL) {
     shadow_op_held = false;
   } else if (shadow_op_held && shadow_is(slot, rx, bus_number)) {

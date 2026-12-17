@@ -11,12 +11,12 @@
 
 // ---- the hold
 
-static bool race_hold_armed = false;    // a hold is set up for the sender's next frame
-static bool race_hold_sent = false;     // it ran: a hold frame stays pending until the beacon's frame
-static uint32_t race_hold_until = 0U;   // or until then
-static uint32_t race_hold_beacon = 0U;  // the beacon start it waits for
-static uint32_t race_hold_t0 = 0U;      // when its first frame was queued
-static uint32_t race_sender_dur = 0U;   // the sender's last frame, us on the bus
+static __attribute__((unused)) bool race_hold_armed = false;    // a hold is set up for the sender's next frame
+static __attribute__((unused)) bool race_hold_sent = false;     // it ran: a hold frame stays pending until the beacon's frame
+static __attribute__((unused)) uint32_t race_hold_until = 0U;   // or until then
+static __attribute__((unused)) uint32_t race_hold_beacon = 0U;  // the beacon start it waits for
+static __attribute__((unused)) uint32_t race_hold_t0 = 0U;      // when its first frame was queued
+static __attribute__((unused)) uint32_t race_sender_dur = 0U;   // the sender's last frame, us on the bus
 
 #define RACE_HOLD_MAX_US 4000  // the longest the bus is held
 // Hold frames stop being queued this long after the beacon's earliest start, seen or not: it starts
@@ -28,14 +28,14 @@ static uint32_t race_sender_dur = 0U;   // the sender's last frame, us on the bu
 // A hold never queues more frames than fit in RACE_HOLD_MAX_US (the shortest hold frame is over
 // 200 us), whatever the timer says.
 #define RACE_HOLD_QUEUE_MAX 24U
-static uint32_t race_hold_queued = 0U;
+static __attribute__((unused)) uint32_t race_hold_queued = 0U;
 // A bus error switches the holds off for this many sender frames (5 s at 50 Hz): the race goes on
 // without them, and a bus in trouble is not loaded further.
 #define RACE_ERROR_PAUSE 250U
-static bool race_errors_known = false;
-static uint32_t race_hold_pause = 0U;
+static __attribute__((unused)) bool race_errors_known = false;
+static __attribute__((unused)) uint32_t race_hold_pause = 0U;
 
-static void race_hold_errors(const RaceSlot *slot) {
+static __attribute__((unused)) void race_hold_errors(const RaceSlot *slot) {
   static uint32_t race_errors_seen = 0U;
   uint32_t errors = race_hw_errors(slot->bus);
   if (race_errors_known && (errors != race_errors_seen)) {
@@ -52,7 +52,7 @@ static void race_hold_errors(const RaceSlot *slot) {
 }
 
 // The time of a periodic event at t, nearest ref.
-static uint32_t race_nearest(const RaceSlot *slot, uint32_t t, uint32_t ref) {
+static __attribute__((unused)) uint32_t race_nearest(const RaceSlot *slot, uint32_t t, uint32_t ref) {
   int32_t x = race_diff(t, ref);
   int32_t per = (int32_t)slot->period_us;
   while (x > (per / 2)) {
@@ -64,7 +64,7 @@ static uint32_t race_nearest(const RaceSlot *slot, uint32_t t, uint32_t ref) {
   return ref + (uint32_t)x;
 }
 
-static void race_hold_frame(const RaceSlot *slot, CANPacket_t *h) {
+static __attribute__((unused)) void race_hold_frame(const RaceSlot *slot, CANPacket_t *h) {
   (void)memset(h, 0, sizeof(CANPacket_t));
   h->extended = 1U;
   h->addr = slot->hold_addr;
@@ -77,7 +77,7 @@ static void race_hold_frame(const RaceSlot *slot, CANPacket_t *h) {
 // its frame and ours would not both be done before the beacon starts (hold_gap_us after its
 // frame), and still when it is due up to hold_after_us past the beacon's earliest start, since the
 // beacon may start that late. The hold runs from its earliest start minus the lead.
-static void race_hold_plan(const RaceSlot *slot, uint32_t now) {
+static __attribute__((unused)) void race_hold_plan(const RaceSlot *slot, uint32_t now) {
   bool due = false;
   uint32_t slack = race_track_slack(&race_sender);
   uint32_t next = race_track_next(&race_sender) - slack;  // the earliest it can be
@@ -127,7 +127,7 @@ void race_timer_hold(void) {
   race_hold_armed = false;
 }
 
-static void race_hold_requeue(uint8_t buf, uint32_t now) {
+static __attribute__((unused)) void race_hold_requeue(uint8_t buf, uint32_t now) {
   const RaceSlot *slot = race_cur_slot;
   if (race_hold_sent && (slot != NULL) && (race_diff(race_hold_until, now) > 0) && (race_hold_queued < RACE_HOLD_QUEUE_MAX)) {
     if (race_hw_resend(slot->bus, buf)) {
@@ -138,7 +138,7 @@ static void race_hold_requeue(uint8_t buf, uint32_t now) {
 }
 
 // No more hold frames: none queued again, and the pending ones dropped.
-static void race_hold_end(const RaceSlot *slot, uint32_t now) {
+static __attribute__((unused)) void race_hold_end(const RaceSlot *slot, uint32_t now) {
   race_hold_until = now;
   for (uint8_t i = 0U; i < RACE_HOLD_FRAMES; i++) {
     if (race_hw_pending(slot->bus, RACE_BUF_HOLD + i)) {
@@ -149,7 +149,7 @@ static void race_hold_end(const RaceSlot *slot, uint32_t now) {
 
 // At the sender's frame (start: its start on the bus): the hold, if one ran, is over. Returns
 // whether it kept this frame back.
-static bool race_hold_stop(const RaceSlot *slot, uint32_t now, uint32_t start, uint32_t dur) {
+static __attribute__((unused)) bool race_hold_stop(const RaceSlot *slot, uint32_t now, uint32_t start, uint32_t dur) {
   bool delayed = false;
   if (race_hold_sent) {
     race_hold_end(slot, now);  // before ours is queued: a hold frame beats it

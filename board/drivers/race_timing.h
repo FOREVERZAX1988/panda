@@ -17,7 +17,7 @@ typedef struct {
   uint32_t bits;
 } RaceBits;
 
-static void race_bit(RaceBits *b, uint32_t bit, bool crc) {
+static __attribute__((unused)) void race_bit(RaceBits *b, uint32_t bit, bool crc) {
   if (crc) {
     uint32_t next = ((((uint32_t)b->crc) >> 14U) & 1U) ^ bit;
     b->crc = (uint16_t)((((uint32_t)b->crc) << 1U) & 0x7FFFU);
@@ -39,14 +39,14 @@ static void race_bit(RaceBits *b, uint32_t bit, bool crc) {
   }
 }
 
-static void race_bits(RaceBits *b, uint32_t value, uint32_t count, bool crc) {
+static __attribute__((unused)) void race_bits(RaceBits *b, uint32_t value, uint32_t count, bool crc) {
   for (uint32_t i = count; i > 0U; i--) {
     race_bit(b, (value >> (i - 1U)) & 1U, crc);
   }
 }
 
 // Classic CAN data frame length in bits, stuff bits included, SOF to the end of EOF.
-static uint32_t race_frame_bits(const CANPacket_t *p) {
+static __attribute__((unused)) uint32_t race_frame_bits(const CANPacket_t *p) {
   RaceBits b = {.crc = 0U, .run_bit = 2U, .run_len = 0U, .bits = 0U};
   uint32_t len = GET_LEN(p);
   race_bit(&b, 0U, true);  // SOF
@@ -67,14 +67,14 @@ static uint32_t race_frame_bits(const CANPacket_t *p) {
   return b.bits + 10U;  // CRC delimiter, ACK slot and delimiter, EOF
 }
 
-static uint32_t race_frame_us(const CANPacket_t *p, uint8_t bus) {
+static __attribute__((unused)) uint32_t race_frame_us(const CANPacket_t *p, uint8_t bus) {
   uint32_t speed = bus_config[bus].can_speed;  // kbps * 10
   uint32_t bit_ns = (speed > 0U) ? (10000000U / speed) : 2000U;
   return ((race_frame_bits(p) * bit_ns) + 999U) / 1000U;
 }
 
 // signed difference of two microsecond timestamps (a - b)
-static int32_t race_diff(uint32_t a, uint32_t b) {
+static __attribute__((unused)) int32_t race_diff(uint32_t a, uint32_t b) {
   uint32_t d = a - b;
   int32_t r;
   if (d >= 0x80000000U) {
@@ -117,12 +117,12 @@ typedef struct {
   bool reject_up;
 } RaceTrack;
 
-static uint32_t race_track_ahead(const RaceTrack *t, uint32_t frames) {
+static __attribute__((unused)) uint32_t race_track_ahead(const RaceTrack *t, uint32_t frames) {
   return (uint32_t)((((uint64_t)frames * t->per_q8) + 128U) >> 8U);
 }
 
 // the predicted start of frame number m (m > n)
-static uint32_t race_track_at(const RaceTrack *t, uint32_t m) {
+static __attribute__((unused)) uint32_t race_track_at(const RaceTrack *t, uint32_t m) {
   uint32_t best = t->last + race_track_ahead(t, m - t->n);
   int32_t best_off = 0x7FFFFFFF;
   for (uint32_t i = 0U; i < t->count; i++) {
@@ -143,7 +143,7 @@ static uint32_t race_track_at(const RaceTrack *t, uint32_t m) {
 #define RACE_EXTRAP_Q8 64U        // 1/4 us, 12 ppm: after the first short spans
 #define RACE_EXTRAP_FINE_Q8 16U   // 1/16 us, 3 ppm: after long spans (learned within ~2.5 ppm)
 #define RACE_SLACK_MAX_US 1500U   // past this the schedule is lost
-static uint32_t race_track_slack(const RaceTrack *t) {
+static __attribute__((unused)) uint32_t race_track_slack(const RaceTrack *t) {
   uint32_t newest = RACE_TRACK_N;
   if (t->count > 0U) {
     newest = t->n + 1U - t->index[(t->head + RACE_TRACK_N - 1U) % RACE_TRACK_N];
@@ -160,11 +160,11 @@ static uint32_t race_track_slack(const RaceTrack *t) {
   return (MIN(frames, 0xFFFFU) * per_frame) >> 8U;
 }
 
-static uint32_t race_track_next(const RaceTrack *t) {
+static __attribute__((unused)) uint32_t race_track_next(const RaceTrack *t) {
   return race_track_at(t, t->n + 1U);
 }
 
-static bool race_track_locked(const RaceTrack *t) {
+static __attribute__((unused)) bool race_track_locked(const RaceTrack *t) {
   return (t->seen >= RACE_TRACK_LOCKED) && (t->count >= 4U) && (race_track_slack(t) < RACE_SLACK_MAX_US);
 }
 
@@ -175,7 +175,7 @@ static bool race_track_locked(const RaceTrack *t) {
 // one is taken only once RACE_PER_REJECTS spans in a row agree it moved the same way.
 #define RACE_PER_REJECTS 3U
 #define RACE_PER_CLOSE_PPM 20U
-static void race_track_learn(RaceTrack *t, uint32_t period_us) {
+static __attribute__((unused)) void race_track_learn(RaceTrack *t, uint32_t period_us) {
   uint32_t newest = t->n - t->index[(t->head + RACE_TRACK_N - 1U) % RACE_TRACK_N];
   if ((t->count == RACE_TRACK_N) && (newest == 0U)) {
     uint32_t span_frames = (t->learned < 2U) ? RACE_PER_SPAN : RACE_PER_SPAN_LONG;
@@ -219,7 +219,7 @@ static void race_track_learn(RaceTrack *t, uint32_t period_us) {
 }
 
 // start: the frame's start on the bus; ok: it was not held back by our own hold
-static void race_track_update(RaceTrack *t, uint32_t start, bool ok, uint32_t period_us) {
+static __attribute__((unused)) void race_track_update(RaceTrack *t, uint32_t start, bool ok, uint32_t period_us) {
   uint32_t k = 0U;
   if (t->seen > 0U) {
     k = ((start - t->last) + (period_us / 2U)) / period_us;

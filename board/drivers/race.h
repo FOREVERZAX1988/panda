@@ -38,24 +38,24 @@ race_telemetry_t race_telemetry;
 const RaceSlot *race_cur_slot = NULL;
 
 static CANPacket_t race_op;
-static uint32_t race_op_ts = 0U;
-static bool race_op_held = false;
+static __attribute__((unused)) uint32_t race_op_ts = 0U;
+static __attribute__((unused)) bool race_op_held = false;
 // openpilot's held frame has been seen past max_age_us: its age never reads young again, even
 // once the microsecond timer wraps
-static bool race_op_stale = false;
+static __attribute__((unused)) bool race_op_stale = false;
 
 static CANPacket_t race_fire_stock;           // the sender's frame a delayed fire builds from
-static bool race_fire_pending = false;
-static bool race_live = false;                // the last fire built a frame
+static __attribute__((unused)) bool race_fire_pending = false;
+static __attribute__((unused)) bool race_live = false;                // the last fire built a frame
 
 // ---- racing
 
-static bool race_is(const RaceSlot *slot, const CANPacket_t *msg, uint8_t bus_number, uint32_t addr) {
+static __attribute__((unused)) bool race_is(const RaceSlot *slot, const CANPacket_t *msg, uint8_t bus_number, uint32_t addr) {
   return (slot != NULL) && (addr != 0U) && (msg->extended == 0U) && (msg->addr == addr) && (bus_number == slot->bus);
 }
 
 // can_send: true when the frame was held for the slot, so it is not queued.
-static bool race_hold(const RaceSlot *slot, const CANPacket_t *to_push, uint8_t bus_number) {
+static __attribute__((unused)) bool race_hold(const RaceSlot *slot, const CANPacket_t *to_push, uint8_t bus_number) {
   bool held = race_is(slot, to_push, bus_number, (slot != NULL) ? slot->addr : 0U);
   if (held) {
     ENTER_CRITICAL();
@@ -69,7 +69,7 @@ static bool race_hold(const RaceSlot *slot, const CANPacket_t *to_push, uint8_t 
 }
 
 // Builds and sends the race frame from the sender's frame and openpilot's held one.
-static void race_fire(const RaceSlot *slot, const CANPacket_t *stock, uint32_t now) {
+static __attribute__((unused)) void race_fire(const RaceSlot *slot, const CANPacket_t *stock, uint32_t now) {
   bool built = false;
   uint32_t op_age = get_ts_elapsed(now, race_op_ts);
   if (race_op_stale || (op_age >= slot->max_age_us)) {
@@ -121,7 +121,7 @@ void race_tx_done(uint8_t buf, uint32_t now) {
 
 // The sender's frame: fire (at once, or on the timer), then track its schedule and plan the next
 // hold. Firing comes first so nothing else queues ahead of ours meanwhile.
-static void race_rx_sender(const RaceSlot *slot, const CANPacket_t *rx, uint8_t bus_number, uint32_t now) {
+static __attribute__((unused)) void race_rx_sender(const RaceSlot *slot, const CANPacket_t *rx, uint8_t bus_number, uint32_t now) {
   uint32_t delay_us = slot->delay_us;
   uint32_t dur = race_frame_us(rx, bus_number);
   bool delayed = race_hold_stop(slot, now, now - dur, dur);
@@ -171,7 +171,7 @@ void race_reset(void) {
 }
 
 // can_rx, for every frame received on any bus.
-static void race_rx(const RaceSlot *slot, const CANPacket_t *rx, uint8_t bus_number) {
+static __attribute__((unused)) void race_rx(const RaceSlot *slot, const CANPacket_t *rx, uint8_t bus_number) {
   race_cur_slot = slot;
   if (slot != NULL) {
     uint32_t now = microsecond_timer_get();
