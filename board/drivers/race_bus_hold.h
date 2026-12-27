@@ -5,6 +5,7 @@
 
 #include "board/drivers/race_declarations.h"
 #include "board/drivers/race_timing.h"
+#include "board/drivers/race_open.h"
 
 // The arbitration hold (slot period_us != 0): hold frames keep the bus
 // from just before the sender's frame until the receiver's beacon. See the overview in race.h.
@@ -21,8 +22,9 @@ static bool race_hold_cut = false;      // the hold planned starts later than it
 // Where the receiver reads (race_cal.h measures it, race_read.h finds it from a lost race, openpilot
 // hands back what was measured on an earlier drive). In the beacon's burst, or not known: the hold
 // ends when the beacon is seen. Timed: race_read_phase after the beacon's start, on a free bus, and
-// the hold runs by the clock to just past it. None: no read was found where ours can be put; with
-// the place the measurement could not look at it is held for there (below), without one as for the burst.
+// the hold runs by the clock to just past it. So is one behind the beacon when the bus is open there (race_open.h).
+// None: no read was found where ours can be put; with the place the measurement could not look at it is held for
+// there (below), without one as for the burst.
 #define RACE_READ_BURST 0U
 #define RACE_READ_TIMED 1U
 #define RACE_READ_NONE 2U
@@ -33,6 +35,8 @@ static bool race_hold_cut = false;      // the hold planned starts later than it
 static uint8_t race_read_kind = RACE_READ_BURST;
 static uint32_t race_read_phase = 0U;
 static uint32_t race_read_half = 0U;  // and how far either side of that it may be: the hold is that much longer
+// The same, but for bounds too wide to be held for in full (race_cal.h, an open bus only): then how far off it may really be.
+static uint32_t race_read_reach = 0U;
 
 // None comes with the one place the measurement could not look, the sender's own frame as it was then: a read
 // there is the only read such a receiver can have, and the sender's frame lands either side of it as the bus has
@@ -61,6 +65,7 @@ static void race_read_set(uint8_t kind, uint32_t phase_us, uint32_t half_us, uin
   race_read_kind = kind;
   race_read_phase = timed ? phase_us : 0U;
   race_read_half = timed ? half_us : 0U;
+  race_read_reach = race_read_half;
   race_telemetry.read = kind;
   race_telemetry.read_phase = race_read_phase;
   race_telemetry.cal_source = source;
@@ -291,7 +296,7 @@ static void race_hold_plan(const RaceSlot *slot, uint32_t now) {
   race_hold_deferred = false;
   if (due && !race_cal_active && !to_beacon) {
     // the latest start from which ours, following the sender's frame at once, is still done before the read
-    race_hold_latest = beacon - half - (2U * race_sender_dur) - RACE_KEEP_ROOM_US;
+    race_hold_latest = beacon - race_read_reach - (2U * race_sender_dur) - RACE_KEEP_ROOM_US;
     race_keep_wait = race_keep_plan(slot, start, beacon + over, race_hold_latest);
   }
   if (due && (race_diff(start, now) > 1000)) {
@@ -382,6 +387,7 @@ static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
     CANPacket_t h;
     race_hold_frame(slot, &h);
     race_hold_sent = true;
+    race_open_wait = false;  // what this hold keeps back says nothing of the bus behind the last beacon
     race_hold_t0 = now;
     race_hold_queued = 0U;
     for (uint8_t i = 0U; i < RACE_HOLD_FRAMES; i++) {

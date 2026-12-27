@@ -55,6 +55,7 @@ static void race_read_reset(void) {
   race_read_kind = RACE_READ_BURST;
   race_read_phase = 0U;
   race_read_half = 0U;
+  race_read_reach = 0U;
   race_read_every_off = false;
   race_read_late = false;
   race_read_restart();
@@ -73,10 +74,10 @@ static bool race_read_ours(const CANPacket_t *echo) {
   return taken;
 }
 
-// Whether the hold is already timed to the slot's read k (0: the one inside the burst).
+// Whether the hold is already timed to the slot's read k (0: the one inside the burst, or on an open bus behind the beacon).
 static bool race_read_is(const RaceSlot *slot, uint8_t k) {
   bool is = !race_read_timed() && (race_read_kind != RACE_READ_EVERY);
-  if (k != 0U) {
+  if ((k != 0U) || race_open) {
     int32_t off = race_diff(race_read_phase, slot->period_us - slot->read_us[k]);
     is = (race_read_kind == RACE_READ_TIMED) && (off < (int32_t)RACE_READ_OVER_US) && (off > -(int32_t)RACE_READ_OVER_US);
   }
@@ -172,7 +173,8 @@ static void race_read_echo(const RaceSlot *slot, const CANPacket_t *echo) {
         if (every) {
           race_read_every_off = true;
         }
-        race_read_set((found == 0U) ? RACE_READ_BURST : RACE_READ_TIMED, slot->period_us - slot->read_us[found], 0U, RACE_CAL_SRC_ECHO);
+        race_read_set(((found == 0U) && !race_open) ? RACE_READ_BURST : RACE_READ_TIMED,
+                      slot->period_us - slot->read_us[found], 0U, RACE_CAL_SRC_ECHO);
         race_telemetry.read_moves += 1U;
         race_read_restart();  // the echo trails the move: judge it again once the ring has turned over
       }
