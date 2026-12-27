@@ -89,9 +89,12 @@ static uint32_t race_cal_hold_us = 0U;
 // 200 us), whatever the timer says.
 #define RACE_HOLD_QUEUE_MAX 24U
 static uint32_t race_hold_queued = 0U;
-// A burst of bus errors switches the holds off for this many sender frames (5 s at 50 Hz): the race goes on
-// without them, and a bus in trouble is not loaded further.
-#define RACE_ERROR_PAUSE 250U
+// A burst of bus errors switches the holds off for this many sender frames (1 s at 50 Hz), counted again from each new
+// one: the race goes on without them, and a bus in trouble is not loaded further. Nor is a hold started while the
+// controller is error passive or bus-off (race_hold_begin). It was 5 s. No log shows a held bus in trouble: all 14
+// bursts on the road (51 h, 6 cars, 2026-12-26) were openpilot's own 0x9D meeting the car's, over within 0.2 s, and on
+// a tester's drive 00000045 cruise ended 2 s after one, the holds still off as the sender's frame came to the read.
+#define RACE_ERROR_PAUSE 50U
 // A burst is RACE_ERROR_BURST of them within RACE_ERROR_WINDOW frames (1 s). Fewer are a car's bus as it is, and the
 // holds do not raise them (18 drives, 2026-12-18: 0.04 a minute holding, 0.10 not racing). Two within 30 s used to
 // pause: tester e35248afdcdb8f0f's bus has one every 90 s with nothing wrong, and on drive 000000bd two 24 s apart
@@ -374,8 +377,10 @@ static bool race_guard_blocks(uint32_t now) {
 // The hold: a hold frame in each hold buffer, so the rest are pending while one is on the bus
 // and the interrupt that queues it again may run that many frames late. race_tx_done queues each again until race_hold_until.
 // Left out instead when the feedback guard says so (above).
+// And while the controller is error passive or bus-off: there the errors are not over, whatever their count says.
 static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
-  bool skip = race_guard_blocks(now);
+  bool ok = race_hw_bus_ok(slot->bus);
+  bool skip = ok && race_guard_blocks(now);
   if (skip && race_guard_skipped) {
     skip = false;  // the at-risk cycle before went unheld: never two in a row
     race_telemetry.guard_kept = race_count16(race_telemetry.guard_kept);
@@ -383,7 +388,7 @@ static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
   race_guard_skipped = skip;
   if (skip) {
     race_telemetry.guard_skips = race_count16(race_telemetry.guard_skips);
-  } else {
+  } else if (ok) {
     CANPacket_t h;
     race_hold_frame(slot, &h);
     race_hold_sent = true;
@@ -401,6 +406,8 @@ static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
     }
     race_telemetry.hold_frames += race_hold_queued;
     race_telemetry.hold_t0 = race_hold_t0;
+  } else {
+    // no hold in this cycle
   }
 }
 

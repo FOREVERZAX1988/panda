@@ -22,6 +22,7 @@ bool race_hw_pending(uint8_t bus, uint8_t buf);
 void race_hw_cancel(uint8_t bus, uint8_t buf);
 void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
 uint32_t race_hw_errors(uint8_t bus);  // bus errors counted so far
+bool race_hw_bus_ok(uint8_t bus);      // the controller is neither error passive nor bus-off
 
 // Called by the hardware side and the USB requests.
 void race_timer_fire(void);

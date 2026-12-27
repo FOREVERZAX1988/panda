@@ -100,6 +100,7 @@ hw_pending = ctypes.c_uint32.in_dll(lib, "race_hw_pending_mask")
 timer_at = (ctypes.c_uint32 * 2).in_dll(lib, "race_hw_timer_at")
 timer_armed = (ctypes.c_uint32 * 2).in_dll(lib, "race_hw_timer_armed")
 hw_errors = ctypes.c_uint32.in_dll(lib, "race_hw_error_cnt")
+hw_bus_ok = ctypes.c_bool.in_dll(lib, "race_hw_ok")
 tel = Telemetry.in_dll(lib, "race_telemetry")
 
 
@@ -630,11 +631,11 @@ class TestRace(unittest.TestCase):
     holds = tel.holds
     self.assertGreater(holds, 20)
     hw_errors.value += 3
-    self.run_bus(bus, 340, start=100)  # the race itself goes on
+    self.run_bus(bus, 145, start=100)  # the race itself goes on
     self.assertLessEqual(tel.holds, holds + 1)  # at most the one already armed
     self.assertEqual(3, tel.bus_errors)
     self.assertEqual(1, tel.hold_paused)
-    self.run_bus(bus, 440, start=340)
+    self.run_bus(bus, 245, start=145)
     self.assertEqual(0, tel.hold_paused)
     self.assertGreater(tel.holds, holds + 50)
 
@@ -660,7 +661,7 @@ class TestRace(unittest.TestCase):
       self.run_bus(bus, n + 10, start=n)
       n += 10
       self.assertEqual(int(more == 2), tel.hold_paused)
-    self.run_bus(bus, n + 260, start=n)
+    self.run_bus(bus, n + 60, start=n)
     self.assertEqual(0, tel.hold_paused)
 
   def test_one_bus_error_with_the_radar_on_a_timed_read_loses_nothing(self):
@@ -725,7 +726,7 @@ class TestRace(unittest.TestCase):
       if n == 300:
         hw_errors.value += 3
       self.assertEqual(1, bus.cycle(n, op_accel_raw=ramp(n)))
-    self.assertGreater(tel.echo_stale, 100)
+    self.assertGreater(tel.echo_stale, 40)
     self.assertEqual(300, tel.read_over)
 
   def test_a_mode_change_forgets_a_late_read(self):
@@ -784,8 +785,10 @@ class TestRace(unittest.TestCase):
     self.run_bus(bus, 200, op_accel_raw=4000)
     self.assertEqual((1, 0), (tel.hold_misses, tel.hold_slips))
     self.assertGreater(tel.sender_early, 20)
-    hw_errors.value += 3  # no holds for 5 s: the prediction rests on the late starts again
-    self.run_bus(bus, 700, start=200, op_accel_raw=4000)
+    for n in range(200, 450):  # no holds for 6 s: the prediction rests on the late starts again
+      hw_errors.value += 3 * (n % 25 == 0)
+      self.run_bus(bus, n + 1, start=n, op_accel_raw=4000)
+    self.run_bus(bus, 700, start=450, op_accel_raw=4000)
     self.assertGreater(tel.sender_jitter, 200)
     self.assertEqual((1, 0), (tel.hold_misses, tel.hold_slips))
     self.assertEqual([], [n for n in bus.stale if n >= 480])
@@ -1106,6 +1109,60 @@ class TestShadow(unittest.TestCase):
     self.ask(2)  # not in the stock tx list: blocked
     self.assertFalse(lib.can_pop(lib.tx1_q, ctypes.byref(CANPacket())))
     self.assertIsNone(self.radar(0))
+
+
+class TestErrorPause(unittest.TestCase):
+  """The holds' pause after bus errors (race_bus_hold.h). openpilot's own 0x9D, sent as the car's is due, is a burst of them."""
+
+  def lost(self, errors, more=lambda n: 0, cycles=400, drift=8):
+    # a tester's drive 00000045: 103 errors in one step 2.7 s before the end, the radar's frame drifting to the read
+    configure(RADAR_RACE)
+    bus = Bus(self, radar_phase=RADAR, beacon_phase=RADAR + 2400, radar_per=PERIOD + drift, read_us=984)
+    for n in range(100):
+      self.assertEqual(1, bus.cycle(n))
+    hw_errors.value += errors
+    for n in range(100, cycles):
+      hw_errors.value += more(n)
+      self.assertEqual(1, bus.cycle(n))
+    return bus, len([n for n in bus.stale if n >= 100])
+
+  def test_no_errors_lose_nothing(self):
+    self.assertEqual(0, self.lost(0)[1])
+
+  def test_errors_over_at_once_lose_nothing(self):
+    bus, stale = self.lost(103)
+    self.assertEqual((0, 103), (stale, tel.bus_errors))
+    self.assertEqual([], [n for n in bus.held if 102 <= n < 150])
+
+  def test_errors_that_go_on_keep_the_holds_off(self):
+    bus, _ = self.lost(103, more=lambda n: 3 * (n % 40 == 0 and n < 300), drift=0)
+    self.assertEqual([], [n for n in bus.held if 102 <= n < 329])   # the last three at 280
+    self.assertGreater(len([n for n in bus.held if n >= 331]), 60)
+
+  def test_a_timed_read_is_back_a_second_after_the_errors(self):
+    read = RADAR + RADAR_US + 100
+    configure(RADAR_RACE)
+    bus = Bus(self, radar_phase=RADAR, beacon_phase=read - READ_Q4_US, read_us=READ_Q4_US)
+    for n in range(400):
+      if n == 300:
+        hw_errors.value += 20
+      self.assertEqual(1, bus.cycle(n, op_accel_raw=ramp(n)))
+    unheld = [n for n in range(250, 400) if n not in bus.held]
+    self.assertEqual((301, 350), (min(unheld), max(unheld)))
+
+  def test_no_hold_while_the_controller_is_in_trouble(self):
+    # error passive or bus-off, whatever the count of errors says: nothing of ours is put on the bus to hold it
+    configure(RADAR_RACE)
+    bus = Bus(self, radar_phase=RADAR, beacon_phase=RADAR + 2400)
+    held = []
+    for n in range(160):
+      hw_bus_ok.value = not 100 <= n < 130
+      holds = tel.holds
+      self.assertEqual(1, bus.cycle(n))   # the race itself goes on
+      held += [n] * (tel.holds - holds)
+    self.assertEqual(list(range(held[0], 100)) + list(range(130, 160)), held)
+    self.assertLess(held[0], 50)
+    self.assertEqual((0, 0), (tel.bus_errors, tel.hold_paused))
 
 
 if __name__ == "__main__":
