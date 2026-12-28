@@ -111,6 +111,9 @@ typedef struct __attribute__((packed)) {
   uint16_t shadow_lost;    // copies not sent: the one before was still pending at the sender's next frame
   // appended, so readers of the 176 bytes before stay right: whether the bus is open behind the beacon (race_open.h)
   uint8_t bus_open;        // RACE_BUS_OPEN once it was found so, and the open cycles among the last 100 counted
+  // appended, so readers of the 177 bytes before stay right: a slot whose holds wait for a missed frame (hold_every)
+  uint32_t hold_spared;    // holds not run: the receiver was not behind, or the last hold was too recent
+  uint32_t echo_behind;    // echoes that showed the receiver behind our frames
 } race_telemetry_t;
 #define RACE_BUS_OPEN 0x80U
 #define RACE_CAL_NONE 0U     // nothing to measure: the slot names no echo

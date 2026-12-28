@@ -90,7 +90,7 @@ class Telemetry(ctypes.LittleEndianStructure):
               ("cal_answer", ctypes.c_uint8), ("cal_pending", ctypes.c_uint8),
               ("shadow_sent", ctypes.c_uint32), ("shadow_us", ctypes.c_uint32), ("shadow_1ms", ctypes.c_uint16),
               ("shadow_2ms", ctypes.c_uint16), ("shadow_max", ctypes.c_uint16), ("shadow_lost", ctypes.c_uint16),
-              ("bus_open", ctypes.c_uint8)]
+              ("bus_open", ctypes.c_uint8), ("hold_spared", ctypes.c_uint32), ("echo_behind", ctypes.c_uint32)]
 
 
 timer = ctypes.c_uint32.in_dll(lib, "timer")

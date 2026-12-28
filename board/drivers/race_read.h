@@ -28,6 +28,8 @@
 #define RACE_READ_LAG_MAX 6U   // to this old,
 #define RACE_READ_LAG_NEED 4U  // and a read explains it when it was in the gap in this many of them
 #define RACE_READ_STALE 6U     // stale echoes in a row before the read is moved
+#define RACE_BEHIND_RECENT 5U  // hold_every: an echo with none of our frames this far back is a receiver behind them
+                               // (PW67-188K2-E's shows the one 0 to 4 back)
 
 typedef struct {
   CANPacket_t sent;
@@ -44,6 +46,7 @@ static bool race_read_every_off = false;  // a race was lost under Every: not th
 static uint32_t race_read_votes[RACE_READS];  // of those, the ones each read explains
 
 static void race_read_restart(void) {
+  race_behind = false;
   race_cycle_count = 0U;
   race_read_stale = 0U;
   (void)memset(race_read_votes, 0, sizeof(race_read_votes));
@@ -61,11 +64,11 @@ static void race_read_reset(void) {
   race_read_restart();
 }
 
-// Whether the receiver's echo shows one of our last frames.
-static bool race_read_ours(const CANPacket_t *echo) {
+// Whether the receiver's echo shows one of our last frames, this many of them.
+static bool race_read_ours(const CANPacket_t *echo, uint32_t recent) {
   bool taken = false;
   mpu_safety_open();
-  for (uint32_t i = 0U; i < RACE_READ_RECENT; i++) {
+  for (uint32_t i = 0U; i < recent; i++) {
     if (safety_race_echo(echo, &race_cycles[(race_cycle_head + RACE_READ_RING - i) % RACE_READ_RING].sent)) {
       taken = true;
     }
@@ -136,10 +139,14 @@ static bool race_read_was_late(void) {
 
 // The receiver's echo frame.
 static void race_read_echo(const RaceSlot *slot, const CANPacket_t *echo) {
+  if ((slot->hold_every != 0U) && (race_cycle_count > RACE_BEHIND_RECENT) && !race_cal_active) {
+    race_behind = !race_read_ours(echo, RACE_BEHIND_RECENT);
+    race_telemetry.echo_behind += race_behind ? 1U : 0U;
+  }
   // not in the parked test, which holds nothing, or the measurement, which moves our frame about on purpose
   if ((race_cycle_count >= RACE_READ_RING) && !slot->probe && !race_cal_active) {
     race_telemetry.echo_frames += 1U;
-    if (race_read_ours(echo)) {
+    if (race_read_ours(echo, RACE_READ_RECENT)) {
       race_read_stale = 0U;
       (void)memset(race_read_votes, 0, sizeof(race_read_votes));
     } else {

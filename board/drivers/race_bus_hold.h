@@ -76,6 +76,20 @@ static bool race_hold_to_beacon = true;  // the running hold ends at the beacon'
 static bool race_cal_active = false;
 static uint32_t race_cal_hold_us = 0U;
 
+// ---- holds only for a missed frame (slot hold_every)
+// A receiver that drops the sender's frame as a repeat of ours goes on with our last frame through a read it loses. So
+// nothing is lost until openpilot asks for something else, and then its echo shows it behind (race_read.h). Only then is
+// the sender's frame held back, for one read, and not again for hold_every of its frames: the Mazda radar ends cruise on
+// a PCM like that under a hold every cycle (opendbc mazda_race.h MAZDA_RACE_HOLD_EVERY).
+// It costs time: a command that starts to move on a lost read gets there once the echo has told of it and the next hold has run,
+// and from then on once every hold_every frames, until the two schedules have drifted apart.
+static bool race_behind = false;      // the last echo showed none of our latest frames
+static uint32_t race_hold_age = 0U;   // the sender's frames since the last hold
+
+static bool race_hold_wanted(const RaceSlot *slot) {
+  return (slot->hold_every == 0U) || race_cal_active || (race_behind && (race_hold_age >= slot->hold_every));
+}
+
 // The longest the bus is held, and how much longer for the lead the bus has taught (race_track_spread):
 // a hold that leads by more must not reach less far for it. Owner's car, drive 000001fb: with a
 // lead of 0.9 ms half the holds were cut to 4 ms, and where the sender's frame was due over 3.3 ms
@@ -392,6 +406,7 @@ static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
     CANPacket_t h;
     race_hold_frame(slot, &h);
     race_hold_sent = true;
+    race_hold_age = 0U;
     race_open_wait = false;  // what this hold keeps back says nothing of the bus behind the last beacon
     race_hold_t0 = now;
     race_hold_queued = 0U;
@@ -411,13 +426,17 @@ static void race_hold_begin(const RaceSlot *slot, uint32_t now) {
   }
 }
 
-// The hold's timer. With a kept frame still to come it waits for that frame (race_keep_rx) until race_hold_latest.
+// The hold's timer: nothing where the slot's holds wait for a missed frame and none was. With a kept frame still to come it waits for that frame (race_keep_rx) until race_hold_latest.
 void race_timer_hold(void) {
   const RaceSlot *slot = race_cur_slot;
   bool begin = false;
   uint32_t now = microsecond_timer_get();
   ENTER_CRITICAL();
-  if (race_hold_armed && (slot != NULL) && (slot->period_us != 0U)) {
+  if (race_hold_armed && (slot != NULL) && (slot->period_us != 0U) && !race_hold_deferred && !race_hold_wanted(slot)) {
+    race_hold_armed = false;
+    race_telemetry.hold_due = 0U;
+    race_telemetry.hold_spared += 1U;
+  } else if (race_hold_armed && (slot != NULL) && (slot->period_us != 0U)) {
     if ((race_keep_wait != 0U) && !race_hold_deferred && (race_diff(race_hold_latest, now) > RACE_KEEP_ARM_US)) {
       race_hold_deferred = true;
       race_hw_timer_arm(RACE_TIMER_HOLD, race_hold_latest);

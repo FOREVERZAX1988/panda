@@ -201,6 +201,7 @@ static void race_rx_sender(const RaceSlot *slot, const CANPacket_t *rx, uint8_t 
   race_telemetry.seq += 1U;
   race_telemetry.sender_start = now - dur;
   race_telemetry.sender_end = now;
+  race_hold_age = MIN(race_hold_age + 1U, 0xFFFFU);
   if (slot->period_us != 0U) {
     // a frame the hold kept back says nothing about the sender's schedule
     race_track_update(&race_sender, now - dur, !delayed, slot->period_us);
@@ -244,6 +245,7 @@ void race_reset(void) {
   race_cal_reset();
   race_sender_dur = 0U;
   race_hold_queued = 0U;
+  race_hold_age = 0xFFFFU;
   race_hold_pause = 0U;
   race_errors_known = false;
   race_error_age = RACE_ERROR_WINDOW;

@@ -875,7 +875,7 @@ static void race_cal_echo(const RaceSlot *slot, const CANPacket_t *echo) {
     uint8_t kind = RACE_CAL_OUT_STALE;
     bool answer = true;
     if (moved) {
-      kind = race_read_ours(echo) ? RACE_CAL_OUT_FRESH : RACE_CAL_OUT_NONE;
+      kind = race_read_ours(echo, RACE_READ_RECENT) ? RACE_CAL_OUT_FRESH : RACE_CAL_OUT_NONE;
       race_cal.still = 0U;
     } else {
       // the receiver need not renew its echo in every frame: only this many unmoved say it stands still
