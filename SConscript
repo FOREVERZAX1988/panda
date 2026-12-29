@@ -148,6 +148,7 @@ base_project_f4 = {
   "STARTUP_FILE": "./board/stm32f4/startup_stm32f413xx.s",
   "LINKER_SCRIPT": "./board/stm32f4/stm32f4_flash.ld",
   "APP_START_ADDRESS": "0x8004000",
+  "SELF_TEST_FILE": "./board/stm32h7/self_test.s",
   "FLAGS": [
     "-mcpu=cortex-m4",
     "-mhard-float",
@@ -155,6 +156,7 @@ base_project_f4 = {
     "-DSTM32F413xx",
     "-Iboard/stm32f4/inc",
     "-mfpu=fpv4-sp-d16",
+    "-Wa,--defsym,STM32F4=1",
   ],
 }
 
@@ -162,8 +164,6 @@ base_project_h7 = {
   "STARTUP_FILE": "./board/stm32h7/startup_stm32h7x5xx.s",
   "LINKER_SCRIPT": "./board/stm32h7/stm32h7x5_flash.ld",
   "APP_START_ADDRESS": "0x8020000",
-  # the H7 self-test suite is asm and pokes H7 linker symbols; the F4
-  # self-test is a C no-op (board/drivers/self_test.h) and needs no object
   "SELF_TEST_FILE": "./board/stm32h7/self_test.s",
   "FLAGS": [
     "-mcpu=cortex-m7",

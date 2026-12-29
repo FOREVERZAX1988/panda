@@ -77,15 +77,13 @@ void comms_endpoint2_write(const uint8_t *data, uint32_t len) {
 }
 
 #ifdef ALLOW_DEBUG
-#ifdef STM32H7
-// only the 0xf0 inject (H7-only) calls this; F4 would warn unused
+// the 0xf0 inject runs the stack into the MPU guard on both targets (see mpu_init)
 static void __attribute__((noinline)) stack_guard_hit(void) {
   volatile uint32_t frame[4];
   frame[0] = 0U;
   UNUSED(frame);
 }
-#endif  // STM32H7
-#endif  // ALLOW_DEBUG
+#endif
 
 int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
   unsigned int resp_len = 0;
@@ -327,13 +325,10 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       }
       break;
     // **** 0xf0: run the stack into its MPU guard, for testing
-    // (_stack_guard is an H7 linker-script symbol; F4 has no MPU stack guard region)
-    #ifdef STM32H7
     case 0xf0:
       __set_MSP((uint32_t)&stack_guard + 32U);
       stack_guard_hit();
       break;
-    #endif
     // **** 0xed: inject self-test failure, for testing
     case 0xed:
       self_test_inject((uint8_t)req->param1);
@@ -348,9 +343,10 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         // the tick handler runs without its flag
         NVIC_SetPendingIRQ(TICK_TIMER_IRQ);
       } else if (req->param1 == 3U) {
-        // halves the counts per LSI capture (TIM16 is H7-only; the LSI clock
-        // check it feeds is an H7 feature)
-        #ifdef STM32H7
+        // fewer counts per LSI capture
+        #ifdef STM32F4
+        register_set(&(TIM5->PSC), 3U, 0xFFFFU);
+        #else
         register_set(&(TIM16->PSC), 1U, 0xFFFFU);
         #endif
       } else if (req->param1 == 4U) {
@@ -372,18 +368,20 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       }
       break;
     // **** 0xf5: break a read-back or cross-check, for testing
-    // (H7 self-test suite targets: ADC3_COMMON, APB1LENR and FDCAN_IE_TCFE
-    // don't exist on F4; the F4 self-test suite is a no-op anyway)
-    #ifdef STM32H7
     case 0xf5:
       if (req->param1 == 0U) {
         relay_readback_inject = true;
       } else if (req->param1 == 1U) {
         register_set(&(INTERRUPT_TIMER->PSC), (INTERRUPT_TIMER->PSC * 23U) / 20U, 0xFFFFU);
       } else if (req->param1 == 2U) {
+        #ifdef STM32F4
+        ADC->CCR &= ~ADC_CCR_TSVREFE;
+        #else
         ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
+        #endif
       } else if (req->param1 == 3U) {
         register_set(&(TICK_TIMER->PSC), (TICK_TIMER->PSC * 23U) / 20U, 0xFFFFU);
+      #ifdef STM32H7
       } else if (req->param1 == 4U) {
         // raw writes, outside the register map
         FDCAN1->IE ^= FDCAN_IE_TCFE;
@@ -391,6 +389,7 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
         RCC->APB1LENR |= RCC_APB1LENR_TIM13EN;
       } else if (req->param1 == 6U) {
         harness_adc2_offset_mV = 500U;
+      #endif
       } else if (req->param1 == 7U) {
         // a third MPU region, on unused FMC space
         MPU->RNR = MPU_REGION_STACK_GUARD + 1U;
@@ -399,7 +398,6 @@ int comms_control_handler(ControlPacket_t *req, uint8_t *resp) {
       } else {
       }
       break;
-    #endif  // STM32H7
     #endif
     // **** 0xf1: Clear CAN ring buffer.
     case 0xf1:

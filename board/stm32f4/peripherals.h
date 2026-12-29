@@ -80,11 +80,19 @@ void peripherals_init(void) {
   RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;  // main counter
   RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;  // pedal and fan PWM
   RCC->APB1ENR |= RCC_APB1ENR_TIM4EN;  // IR PWM
-  RCC->APB1ENR |= RCC_APB1ENR_TIM5EN;  // k-line init
+  RCC->APB1ENR |= RCC_APB1ENR_TIM5EN;  // clock check
   RCC->APB1ENR |= RCC_APB1ENR_TIM6EN;  // interrupt timer
   RCC->APB2ENR |= RCC_APB2ENR_TIM9EN;  // slow loop
 }
 
 void enable_interrupt_timer(void) {
   register_set_bits(&(RCC->APB1ENR), RCC_APB1ENR_TIM6EN);  // Enable interrupt timer peripheral
+}
+
+// FLASH_SM_3: nothing unlocks the option bytes
+void check_option_bytes(void) {
+  uint32_t optlock = FLASH->OPTCR & FLASH_OPTCR_OPTLOCK;
+  if (optlock == 0U) {
+    fault_occurred_value(FAULT_REGISTER_DIVERGENT, optlock);
+  }
 }

@@ -55,7 +55,7 @@
 
 #if !defined(BOOTSTUB)
   #include "board/drivers/debug.h"
-  #include "board/stm32f4/llmpu.h"
+  #include "board/stm32h7/llmpu.h"
 #endif
 
 #ifdef BOOTSTUB
