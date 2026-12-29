@@ -197,7 +197,8 @@ cpu_test:
 
 /* UM2331 CPU_SM_0 for the FPU: every register its own value, FPSCR flags and control bits, arithmetic
    returns SELF_TEST_PASS, anything else is a fault
-   the F4 FPU is FPv4-SP: s0-s15 only, all caller saved, so there is nothing to preserve across the call */
+   the F4 FPU is FPv4-SP (D16): this test only exercises the caller-saved s0-s15 and leaves s16-s31
+   untouched, so there is nothing to preserve across the call */
 fpu_test:
 .ifndef STM32F4
   vpush {s16-s31}
