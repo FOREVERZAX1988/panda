@@ -1,5 +1,9 @@
   .syntax unified
+.ifdef STM32F4
+  .cpu cortex-m4
+.else
   .cpu cortex-m7
+.endif
   .thumb
 
 /* keep in sync with board/drivers/self_test.h */
@@ -182,17 +186,41 @@ cpu_test:
   .ltorg
   .size cpu_test, .-cpu_test
 
+.ifdef STM32F4
+  .fpu fpv4-sp-d16
+.else
   .fpu fpv5-d16
+.endif
   .section .text.fpu_test
   .global fpu_test
   .type fpu_test, %function
 
 /* UM2331 CPU_SM_0 for the FPU: every register its own value, FPSCR flags and control bits, arithmetic
-   returns SELF_TEST_PASS, anything else is a fault */
+   returns SELF_TEST_PASS, anything else is a fault
+   the F4 FPU is FPv4-SP (D16): this test only exercises the caller-saved s0-s15 and leaves s16-s31
+   untouched, so there is nothing to preserve across the call */
 fpu_test:
+.ifndef STM32F4
   vpush {s16-s31}
+.endif
   vmrs r3, fpscr
 
+.ifdef STM32F4
+  .irp pattern, 0x55555555, 0xAAAAAAAA
+  ldr r0, =\pattern
+  .irp reg, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15
+  add r0, r0, #0x01010101
+  vmov \reg, r0
+  .endr
+  ldr r0, =\pattern
+  .irp reg, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15
+  add r0, r0, #0x01010101
+  vmov r1, \reg
+  cmp r1, r0
+  bne .Lfpu_fail
+  .endr
+  .endr
+.else
   .irp pattern, 0x55555555, 0xAAAAAAAA
   ldr r0, =\pattern
   .irp reg, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17, s18, s19, s20, s21, s22, s23, s24, s25, s26, s27, s28, s29, s30, s31
@@ -207,6 +235,7 @@ fpu_test:
   bne .Lfpu_fail
   .endr
   .endr
+.endif
 
   /* NZCV and AHP, DN, FZ, RMode */
   .irp bits, 0xA6800000, 0x51400000
@@ -254,7 +283,9 @@ fpu_test:
   movs r0, #0
 .Lfpu_done:
   vmsr fpscr, r3
+.ifndef STM32F4
   vpop {s16-s31}
+.endif
   bx lr
   .ltorg
   .size fpu_test, .-fpu_test
@@ -267,6 +298,7 @@ fpu_test:
    the first element writes 64 bits, which also sets up the ECC of AXI SRAM and ITCM (64-bit ECC words, RM0468 3.2)
    leaves the RAM zeroed and SELF_TEST_PASS in self_test_cookie if every word passed */
 ram_test_startup:
+  .ifndef STM32F4
   /* SRAM1/2 clocks are off after reset (RM0468 RCC_AHB2ENR), read back before the first access (RM0468 8.5.10) */
   ldr r0, =0x580244DC
   ldr r1, [r0]
@@ -274,6 +306,7 @@ ram_test_startup:
   str r1, [r0]
   ldr r1, [r0]
   dsb
+  .endif
 
   /* the reset cookies are in SRAM4 */
   ldr r0, =enter_bootloader_mode
@@ -369,9 +402,13 @@ ram_test_startup:
   .section .rodata.ram_test_regions
   .align 2
 ram_test_regions:
+  .ifdef STM32F4
+  .word ram_boot_test_start, ram_boot_test_end
+  .else
   .word dtcmram_start, dtcmram_end
   .word axisram_start, axisram_end
   .word itcmram_start, itcmram_end
   .word sram12_start, sram12_end
   .word sram4_start, sram4_end
+  .endif
   .word 0, 0

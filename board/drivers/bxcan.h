@@ -1,17 +1,14 @@
-#include "bxcan_declarations.h"
+#pragma once
+
+#include "board/drivers/drivers.h"
 
 // IRQs: CAN1_TX, CAN1_RX0, CAN1_SCE
 //       CAN2_TX, CAN2_RX0, CAN2_SCE
 //       CAN3_TX, CAN3_RX0, CAN3_SCE
 
-CAN_TypeDef *cans[CAN_ARRAY_SIZE] = {CAN1, CAN2, CAN3};
-uint8_t can_irq_number[CAN_IRQS_ARRAY_SIZE][CAN_IRQS_ARRAY_SIZE] = {
-  { CAN1_TX_IRQn, CAN1_RX0_IRQn, CAN1_SCE_IRQn },
-  { CAN2_TX_IRQn, CAN2_RX0_IRQn, CAN2_SCE_IRQn },
-  { CAN3_TX_IRQn, CAN3_RX0_IRQn, CAN3_SCE_IRQn },
-};
+CAN_TypeDef *cans[PANDA_CAN_CNT] = {CAN1, CAN2, CAN3};
 
-bool can_set_speed(uint8_t can_number) {
+static bool can_set_speed(uint8_t can_number) {
   bool ret = true;
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
@@ -31,6 +28,12 @@ void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number) {
 }
 
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
+  static const uint8_t can_irq_number[PANDA_CAN_CNT][3] = {
+    { CAN1_TX_IRQn, CAN1_RX0_IRQn, CAN1_SCE_IRQn },
+    { CAN2_TX_IRQn, CAN2_RX0_IRQn, CAN2_SCE_IRQn },
+    { CAN3_TX_IRQn, CAN3_RX0_IRQn, CAN3_SCE_IRQn },
+  };
+
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint32_t esr_reg = CANx->ESR;
 
@@ -138,7 +141,7 @@ void process_can(uint8_t can_number) {
 
 // CANx_RX0 IRQ Handler
 // blink blue when we are receiving CAN messages
-void can_rx(uint8_t can_number) {
+static void can_rx(uint8_t can_number) {
   CAN_TypeDef *CANx = CANIF_FROM_CAN_NUM(can_number);
   uint8_t bus_number = BUS_NUM_FROM_CAN_NUM(can_number);
 
@@ -159,9 +162,12 @@ void can_rx(uint8_t can_number) {
     WORD_TO_BYTE_ARRAY(&to_push.data[4], CANx->sFIFOMailBox[0].RDHR);
     can_set_checksum(&to_push);
 
-    // forwarding (panda only)
+    // forwarding
+    mpu_safety_open();
     int bus_fwd_num = safety_fwd_hook(bus_number, to_push.addr);
-    if (bus_fwd_num != -1) {
+    safety_rx_invalid += safety_rx_hook(&to_push) ? 0U : 1U;
+    mpu_safety_close();
+    if (bus_fwd_num >= 0) {
       CANPacket_t to_send;
 
       to_send.fd = 0U;
@@ -178,7 +184,6 @@ void can_rx(uint8_t can_number) {
       can_health[can_number].total_fwd_cnt += 1U;
     }
 
-    safety_rx_invalid += safety_rx_hook(&to_push) ? 0U : 1U;
     ignition_can_hook(&to_push);
 
     led_set(LED_BLUE, true);

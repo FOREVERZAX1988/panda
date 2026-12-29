@@ -65,6 +65,21 @@
 // its read 9 ms before 0xFD), or the second of two alike. Any other is one answer: the same PX2G gave 9135 and
 // 8896 between those, with the radar's frame right there, and the hold went 2 ms ahead of the read; in the
 // simulator such an answer and the right one after it made a one-read PCM Every, with no hold at all.
+//
+// An answer may be a guess: bounds too wide to be one, with one of the slot's reads in them (race_cal_unresolved).
+// It is that read by its own making, so landing on one says nothing for it, and nor does another like it. A receiver
+// with its read elsewhere is given a wrong one that way (tester's SHBT-188K2-F, read 13.8 ms after 0xFD: 15984 on 5
+// of 33 answers, three races lost on it in drive 000000b7). So a guess does not move a hold off a read some
+// measurement under this mode has bounded, and the first bounded answer replaces a guess that nothing else backed.
+// The fleet's answers by 2026-12-21, on the nine other parts that are measured, replayed with and without this: the
+// same read in use after every one.
+//
+// Burst is an answer only while the bus is not known to be open behind the beacon (race_open.h). Once it is, the read is on
+// a free bus there like anywhere else: Timed, in the middle of its bounds, held for as widely as any timed read is. Bounds
+// wider than a timed answer's are a guess too: they agree with any read inside them, never move the hold off a narrower
+// one they hold, and the first answer with a timed one's bounds takes their place. A Burst answered before the bus was
+// found open becomes the same, from the bounds it had (race_cal_opened).
+//
 // openpilot keeps the read in use for the car's next drives (request 0xad, race_cal_seed), and
 // race_read.h still watches every race for a read that is not where this put it.
 
@@ -170,6 +185,7 @@ typedef struct {
   int32_t behind;
   bool limited;     // those are this placement's; not yet: the placement before's still
   bool lo_set;      // an echo that followed ours has moved the bounds' start
+  bool guess;       // the answer is the slot's read in bounds too wide to be one
 } RaceCal;
 static RaceCal race_cal;
 
@@ -196,9 +212,20 @@ typedef struct {
   bool known;
   uint8_t kind;
   uint32_t at;   // its place after the beacon's start,
-  bool near;     // and whether that was just ahead of the sender's next frame
+  uint32_t width;  // the bounds it is the middle of,
+  bool near;     // whether that was just ahead of the sender's next frame,
+  bool guess;    // and whether it was a guess
 } RaceCalLast;
 static RaceCalLast race_cal_last;
+// What the read in use rests on, once a measurement has placed it (RACE_CAL_SRC_MEASURED)
+#define RACE_CAL_ON_GUESS 0U    // a guess alone
+#define RACE_CAL_ON_BACKED 1U   // a guess that agreed with the read before it or the answer before it
+#define RACE_CAL_ON_BOUNDS 2U   // a measurement that bounded it
+static uint8_t race_cal_on = RACE_CAL_ON_GUESS;
+// and the bounds a burst's had, which the read in use does not say: their middle and width
+static uint32_t race_cal_used_at = 0U;
+static uint32_t race_cal_used_width = 0U;
+static bool race_cal_stand_in = false;  // the read handed over had no place (a burst's, on an open bus): any answer replaces it
 
 static int32_t race_cal_mod(int32_t x, int32_t per) {
   int32_t r = x % per;
@@ -292,13 +319,20 @@ static int32_t race_cal_apart(uint32_t a, uint32_t b, int32_t per) {
   return MIN(apart, per - apart);
 }
 
+// How far from the middle of its bounds a timed answer's read may be, for bounds wider than a timed read's are (an open bus
+// only, race_cal_unresolved). 0 for any other.
+static int32_t race_cal_reach(uint8_t kind, int32_t width) {
+  return ((kind == RACE_READ_TIMED) && (width > RACE_CAL_COARSE_US)) ? (width / 2) : 0;
+}
+
 // Whether two reads are held for alike. One with a place (timed, or none found but in the sender's frame) is its
-// place; one without is its kind.
-static bool race_cal_same(bool placed_a, uint8_t kind_a, uint32_t at_a, bool placed_b, uint8_t kind_b, uint32_t at_b, int32_t per) {
+// place, give or take the reach of both; one without is its kind.
+static bool race_cal_same(bool placed_a, uint8_t kind_a, uint32_t at_a, bool placed_b, uint8_t kind_b, uint32_t at_b,
+                          int32_t reach, int32_t per) {
   bool same = (placed_a == placed_b);
   if (same) {
     if (placed_a) {
-      same = race_cal_apart(at_a, at_b, per) <= RACE_CAL_SAME_US;
+      same = race_cal_apart(at_a, at_b, per) <= MAX(RACE_CAL_SAME_US, reach);
     } else {
       same = (kind_a == kind_b);
     }
@@ -323,6 +357,17 @@ static uint32_t race_cal_slots(const RaceSlot *slot, uint8_t *which, int32_t *at
   return n;
 }
 
+// The hold follows a read somewhere in bounds this wide around at. A timed one is held for as widely as RACE_CAL_COARSE_US
+// has it at the most, and one that may be further off does not wait for a kept frame past its bounds' start.
+static void race_cal_use(uint8_t kind, uint32_t at, uint32_t width, uint8_t source) {
+  uint32_t half = width / 2U;
+  bool timed = (kind == RACE_READ_TIMED);
+  race_read_set(kind, at, timed ? MIN(half, (uint32_t)RACE_CAL_COARSE_US / 2U) : half, source);
+  if (timed) {
+    race_read_reach = half;
+  }
+}
+
 // An answer: whether the hold follows it (the overview above).
 static void race_cal_give(const RaceSlot *slot, uint8_t kind) {
   int32_t per = (int32_t)slot->period_us;
@@ -335,27 +380,51 @@ static void race_cal_give(const RaceSlot *slot, uint8_t kind) {
   // how long before the sender's next frame the answer starts: a place None could not look at has that frame in it
   int32_t ahead = race_cal_mod(race_cal_phase(slot, race_track_next(&race_sender)) - (int32_t)lo, per);
   bool near = (ahead <= RACE_CAL_CHECK_US);
+  bool measured = (race_telemetry.cal_source == RACE_CAL_SRC_MEASURED);
+  int32_t reach = race_cal_reach(kind, width);
+  int32_t last_reach = reach + (race_cal_last.known ? race_cal_reach(race_cal_last.kind, (int32_t)race_cal_last.width) : 0);
+  int32_t used_reach = reach + race_cal_reach(race_read_kind, 2 * (int32_t)race_read_reach);
   // two burst answers are one read in the burst, wherever in it each was bounded
   bool moved = race_cal_last.known && (placed || (race_cal_last.kind != RACE_READ_BURST)) &&
-               (race_cal_apart(at, race_cal_last.at, per) > RACE_CAL_APART_US);
+               (race_cal_apart(at, race_cal_last.at, per) > (RACE_CAL_APART_US + last_reach));
   bool as_used = (race_telemetry.cal_source != RACE_CAL_SRC_NONE) &&
-                 race_cal_same(placed, kind, at, race_read_timed(), race_read_kind, race_read_phase, per);
-  bool as_last = race_cal_last.known &&
-                 race_cal_same(placed, kind, at, race_cal_last.kind != RACE_READ_BURST, race_cal_last.kind, race_cal_last.at, per);
+                 race_cal_same(placed, kind, at, race_read_timed(), race_read_kind, race_read_phase, used_reach, per);
+  bool bounded = measured && (race_cal_on == RACE_CAL_ON_BOUNDS);
+  bool guess = race_cal.guess;
+  bool as_last = race_cal_last.known && !(guess && race_cal_last.guess && bounded) &&
+                 race_cal_same(placed, kind, at, race_cal_last.kind != RACE_READ_BURST, race_cal_last.kind, race_cal_last.at,
+                               last_reach, per);
   // still what a receiver that checks every frame answers, or two answers that moved with the sender, neither the read in use
   bool every = ((race_read_kind == RACE_READ_EVERY) && (!found || (ahead <= RACE_CAL_STAY_US))) ||
                (near && moved && race_cal_last.near && !as_used && !race_read_every_off);
   uint8_t which = 0U;
   int32_t where = 0;
-  bool on_slot = found && (race_cal_slots(slot, &which, &where) != 0U);
+  bool on_slot = found && !(guess && bounded) && (race_cal_slots(slot, &which, &where) != 0U);
+  bool first = found && !guess && measured && (race_cal_on == RACE_CAL_ON_GUESS);
   uint8_t use = every ? RACE_READ_EVERY : kind;
-  bool take = every || (race_telemetry.cal_source == RACE_CAL_SRC_NONE) || as_used || as_last || on_slot;
+  bool blank = (race_telemetry.cal_source == RACE_CAL_SRC_NONE) ||
+               ((race_telemetry.cal_source == RACE_CAL_SRC_SEED) && race_cal_stand_in);
+  bool take = every || blank || as_used || as_last || on_slot || first;
   race_cal_last.known = true;
   race_cal_last.kind = kind;
   race_cal_last.at = at;
+  race_cal_last.width = (uint32_t)width;
   race_cal_last.near = near;
+  race_cal_last.guess = guess;
   if (take) {
-    race_read_set(use, at, (uint32_t)half, RACE_CAL_SRC_MEASURED);
+    if (!guess || (as_used && bounded)) {
+      race_cal_on = RACE_CAL_ON_BOUNDS;
+    } else {
+      race_cal_on = (as_used || as_last) ? RACE_CAL_ON_BACKED : RACE_CAL_ON_GUESS;
+    }
+    if (!every && !blank && as_used && (reach != 0) && (race_read_kind == RACE_READ_TIMED) &&
+        ((int32_t)race_read_reach <= reach)) {
+      race_telemetry.cal_source = RACE_CAL_SRC_MEASURED;  // it agrees with the read in use, which is the better placed
+    } else {
+      race_cal_used_at = at;
+      race_cal_used_width = (uint32_t)width;
+      race_cal_use(use, at, (uint32_t)width, RACE_CAL_SRC_MEASURED);
+    }
   }
   race_telemetry.cal_answer = kind + 1U;
   race_telemetry.cal_pending = take ? 0U : 1U;
@@ -376,9 +445,36 @@ static void race_cal_finish(const RaceSlot *slot, uint8_t kind, bool at_sender) 
   }
 }
 
+// The bus is open behind the beacon: a read taken to be in its burst is on a free bus, in the middle of the bounds it was
+// measured with, or with none (handed over, or found from a lost race) where the slot has it.
+static void race_cal_opened(const RaceSlot *slot) {
+  if ((race_read_kind == RACE_READ_BURST) && (race_telemetry.cal_source != RACE_CAL_SRC_NONE)) {
+    uint32_t at = slot->period_us - slot->read_us[0];
+    uint32_t width = 0U;
+    if (race_telemetry.cal_source == RACE_CAL_SRC_MEASURED) {
+      at = race_cal_used_at;
+      width = race_cal_used_width;
+      race_cal_on = (race_cal_used_width > (uint32_t)RACE_CAL_COARSE_US) ? RACE_CAL_ON_GUESS : RACE_CAL_ON_BOUNDS;
+    } else if (race_telemetry.cal_source == RACE_CAL_SRC_SEED) {
+      width = (uint32_t)RACE_CAL_COARSE_US;
+      race_cal_stand_in = true;
+    } else {
+      // the echo's: as race_read.h places it
+    }
+    race_cal_use(RACE_READ_TIMED, at, width, race_telemetry.cal_source);
+    race_read_restart();  // the echo trails the move
+  }
+  if (race_cal_last.known && (race_cal_last.kind == RACE_READ_BURST)) {
+    race_cal_last.kind = RACE_READ_TIMED;
+    race_cal_last.guess = race_cal_last.width > (uint32_t)RACE_CAL_COARSE_US;
+  }
+}
+
 // 0xad: the read measured on an earlier drive, from openpilot. It places only the hold, from the first
 // raced frame, and a race it is wrong for still moves it (race_read.h). A receiver may place its read
 // anew at power-up, so the measurement still runs on the first frames that allow it.
+// A timed one further off than RACE_CAL_COARSE_US allows is an open bus's (race_cal_unresolved): it is held for as when it
+// was measured (race_cal_use), and from the first frame, before this drive has found the bus open.
 void race_cal_seed(uint32_t phase_us, uint8_t kind, uint32_t half_us) {
   mpu_safety_open();
   const RaceSlot *slot = safety_race_slot();
@@ -386,7 +482,14 @@ void race_cal_seed(uint32_t phase_us, uint8_t kind, uint32_t half_us) {
   if ((slot != NULL) && (slot->echo_addr != 0U) && !slot->probe && (kind <= RACE_READ_EVERY) && (phase_us < slot->period_us)) {
     ENTER_CRITICAL();
     race_read_set(kind, phase_us, MIN(half_us, (uint32_t)((kind == RACE_READ_NONE) ? RACE_CAL_ZONE_US : RACE_CAL_COARSE_US) / 2U), RACE_CAL_SRC_SEED);
+    if (kind == RACE_READ_TIMED) {
+      race_read_reach = half_us;
+    }
     race_telemetry.cal_width = 2U * race_read_half;
+    race_cal_stand_in = false;
+    if (race_open) {
+      race_cal_opened(slot);
+    }
     EXIT_CRITICAL();
   }
 }
@@ -400,6 +503,10 @@ static void race_cal_reset(void) {
   race_cal_hold_us = 0U;
   race_cal_guard = false;
   (void)memset(&race_cal_last, 0, sizeof(race_cal_last));
+  race_cal_on = RACE_CAL_ON_GUESS;
+  race_cal_used_at = 0U;
+  race_cal_used_width = 0U;
+  race_cal_stand_in = false;
 }
 
 static void race_cal_unresolved(const RaceSlot *slot);
@@ -479,7 +586,7 @@ static void race_cal_start(const RaceSlot *slot, uint32_t now) {
 // The sender's frame (its end at now): whether ours follows it, and how long after. Ours is late
 // on purpose only on a frame the mode says the receiver ignores.
 static uint32_t race_cal_sender(const RaceSlot *slot, const CANPacket_t *stock, uint32_t now, uint32_t dur, bool *fire) {
-  uint32_t wait_us = race_probe.active ? race_probe.delay_us : slot->delay_us;
+  uint32_t wait_us = slot->delay_us;
   *fire = true;
   race_cal_guard = false;  // the sender's frame is here: what was queued for the last one is done, or was dropped
   if ((slot->echo_addr != 0U) && !slot->probe) {
@@ -590,16 +697,22 @@ static void race_cal_unresolved(const RaceSlot *slot) {
   uint32_t reads = race_cal_slots(slot, &which, &at);
   // one read in them is that read, unless they are too wide to say so. The burst's is where the hold is anyway
   bool one = (reads == 1U) && (width < per) && ((which == 0U) || (width <= RACE_CAL_ZONE_US));
+  // behind the beacon, where its burst keeps our frame out. With the bus open there, only the bounds themselves say where
+  uint8_t behind = race_open ? RACE_READ_TIMED : RACE_READ_BURST;
   if (!above && ((from + width) <= RACE_CAL_BURST_MAX_US)) {
-    race_cal_finish(slot, RACE_READ_BURST, false);  // behind the beacon, where its burst keeps our frame out
+    race_cal.guess = race_open && (width > RACE_CAL_COARSE_US);
+    race_cal_finish(slot, behind, false);
   } else if (!above && (width <= RACE_CAL_COARSE_US) && race_cal.ever_stale) {
     race_cal_finish(slot, RACE_READ_TIMED, false);
   } else if (one) {
     if (which != 0U) {
+      race_cal.guess = true;
       race_cal.lo = at - (RACE_CAL_SLOT_US / 2);
       race_cal.hi = at + (RACE_CAL_SLOT_US / 2);
+    } else {
+      race_cal.guess = race_open && (width > RACE_CAL_COARSE_US);
     }
-    race_cal_finish(slot, (which == 0U) ? RACE_READ_BURST : RACE_READ_TIMED, at_sender);
+    race_cal_finish(slot, (which == 0U) ? behind : RACE_READ_TIMED, at_sender);
   } else if ((reads == 0U) && (width <= RACE_CAL_ZONE_US) && (at_sender || !race_cal.ever_stale)) {
     race_cal_finish(slot, RACE_READ_NONE, at_sender);  // it followed ours everywhere but there, or stood still only there
   } else {
@@ -762,7 +875,7 @@ static void race_cal_echo(const RaceSlot *slot, const CANPacket_t *echo) {
     uint8_t kind = RACE_CAL_OUT_STALE;
     bool answer = true;
     if (moved) {
-      kind = race_read_ours(echo) ? RACE_CAL_OUT_FRESH : RACE_CAL_OUT_NONE;
+      kind = race_read_ours(echo, RACE_READ_RECENT) ? RACE_CAL_OUT_FRESH : RACE_CAL_OUT_NONE;
       race_cal.still = 0U;
     } else {
       // the receiver need not renew its echo in every frame: only this many unmoved say it stands still

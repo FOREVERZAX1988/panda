@@ -28,6 +28,7 @@ bool race_hw_pending(uint8_t bus, uint8_t buf);
 void race_hw_cancel(uint8_t bus, uint8_t buf);
 void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
 uint32_t race_hw_errors(uint8_t bus);  // bus errors counted so far
+bool race_hw_bus_ok(uint8_t bus);      // the controller is neither error passive nor bus-off
 #elif defined(STM32F4)
 static inline bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo) {
   (void)bus; (void)buf; (void)pkt; (void)echo;
@@ -51,6 +52,10 @@ static inline uint32_t race_hw_errors(uint8_t bus) {
   (void)bus;
   return 0U;
 }
+static inline bool race_hw_bus_ok(uint8_t bus) {
+  (void)bus;
+  return false;
+}
 #else
   // Host builds (libpanda tests): no STM32 arch is defined. libpanda/panda.c
   // implements all of these against its message-RAM stub, so declarations only.
@@ -60,14 +65,13 @@ static inline uint32_t race_hw_errors(uint8_t bus) {
   void race_hw_cancel(uint8_t bus, uint8_t buf);
   void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
   uint32_t race_hw_errors(uint8_t bus);
+  bool race_hw_bus_ok(uint8_t bus);
 #endif  // STM32H7 / STM32F4 / host tests
 
 // Called by the hardware side and the USB requests.
 void race_timer_fire(void);
 void race_timer_hold(void);
 void race_tx_done(uint8_t buf, uint32_t now);
-void race_probe_set(uint32_t delay_us, uint8_t hold_mode);
-void race_probe_skip(uint32_t fires);
 void race_reset(void);
 void race_cal_seed(uint32_t phase_us, uint8_t kind, uint32_t half_us);
 uint32_t race_comms(uint8_t request, uint16_t param1, uint16_t param2, uint8_t *resp);
@@ -112,7 +116,7 @@ typedef struct __attribute__((packed)) {
   // appended again: readers of 104 bytes stay right
   uint8_t cal_renew;       // echo frames from one renewal of the echoed value to the next, as measured
   uint8_t cal_runs;        // measurements ended under this mode, with an answer or without: one a stop
-  uint16_t cal_pad;
+  uint16_t read_over;      // how long after a timed read its hold ends, us: longer once the read was seen to come late (0: older firmware)
   // appended: what a drive did, for whoever asks whether a sender's frame got through (readers of 108 bytes stay right)
   uint32_t echo_frames;    // the receiver's echoes judged while racing,
   uint32_t echo_stale;     // and those that showed none of our last frames
@@ -149,7 +153,13 @@ typedef struct __attribute__((packed)) {
   uint16_t shadow_2ms;     // and over 2 ms
   uint16_t shadow_max;     // the longest, us
   uint16_t shadow_lost;    // copies not sent: the one before was still pending at the sender's next frame
+  // appended, so readers of the 176 bytes before stay right: whether the bus is open behind the beacon (race_open.h)
+  uint8_t bus_open;        // RACE_BUS_OPEN once it was found so, and the open cycles among the last 100 counted
+  // appended, so readers of the 177 bytes before stay right: a slot whose holds wait for a missed frame (hold_every)
+  uint32_t hold_spared;    // holds not run: the receiver was not behind, or the last hold was too recent
+  uint32_t echo_behind;    // echoes that showed the receiver behind our frames
 } race_telemetry_t;
+#define RACE_BUS_OPEN 0x80U
 #define RACE_CAL_NONE 0U     // nothing to measure: the slot names no echo
 #define RACE_CAL_NEEDED 1U   // not measured: starts on the sender's next frame the receiver ignores
 #define RACE_CAL_SWEEP 2U    // measuring

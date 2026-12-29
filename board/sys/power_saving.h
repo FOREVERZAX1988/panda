@@ -59,12 +59,14 @@ void set_power_save_state(bool enable) {
 // Upstream's F4 power_saving never had a stop mode: the pre-deletion
 // implementation (removed in commaai/panda#2259) only toggles CAN
 // transceivers, interrupts and IR, exactly as set_power_save_state() above.
-// That file also ruled low-power modes out entirely: "SIL2 rules laid out in
-// STM UM1840 ... never implement any of the available hardware low power
-// modes" (CoU_3). The C3's SOM manages its own shutdown, so there is nothing
-// to restore here; the open item is measuring sleep/off current draw on
+// Deep sleep (0xb5) therefore ends in a reset (upstream 50f807fe): the shared
+// main.c treats a return from enter_stop_mode() as fatal, and the SOM manages
+// the C3's own shutdown. The open item is measuring sleep/off current draw on
 // hardware.
-static void enter_stop_mode(void) {}
+static void enter_stop_mode(void) {
+  // a reset is the safe state: main.c expects enter_stop_mode() never to return
+  NVIC_SystemReset();
+}
 #else
 static void enter_stop_mode(void) {
   // the SPI CS interrupt shares an IRQ with the FDCAN3 RX wakeup line, and doesn't clear its pending bit

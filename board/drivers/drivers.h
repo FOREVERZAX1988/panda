@@ -6,11 +6,8 @@
 #include "board/crc.h"
 #ifdef STM32H7
 #include "board/stm32h7/lladc_declarations.h"
-#endif
-#ifdef STM32F4
+#elif defined(STM32F4)
 #include "board/stm32f4/lladc_declarations.h"
-#include "board/stm32f4/llbxcan_declarations.h"
-#include "board/drivers/bxcan_declarations.h"
 #endif
 
 // ******************** bootkick ********************
@@ -107,9 +104,10 @@ void fan_init(void);
 // Call this at FAN_TICK_FREQ
 void fan_tick(void);
 
-// ******************** fdcan/bxcan ********************
-#ifdef STM32H7
+// ******************** fdcan ********************
+#if defined(STM32H7) || defined(STM32F4)
 
+#ifdef STM32H7
 typedef struct {
   volatile uint32_t header[2];
   volatile uint32_t data_word[CANPACKET_DATA_SIZE_MAX/4U];
@@ -120,24 +118,15 @@ extern FDCAN_GlobalTypeDef *cans[PANDA_CAN_CNT];
 #define CAN_ACK_ERROR 3U
 
 void can_clear_send(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number);
-void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg);
-
-
-#elif defined(STM32F4)
-
-extern CAN_TypeDef *cans[CAN_ARRAY_SIZE];
+#else
+extern CAN_TypeDef *cans[PANDA_CAN_CNT];
 
 void can_clear_send(CAN_TypeDef *CANx, uint8_t can_number);
+#endif
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg);
 
-void process_can(uint8_t can_number);
-void can_rx(uint8_t can_number);
-bool can_init(uint8_t can_number);
-
-#endif
 
 // ******************** harness ********************
-#if defined(STM32H7) || defined(STM32F4)
 
 #define HARNESS_STATUS_NC 0U
 #define HARNESS_STATUS_NORMAL 1U
@@ -210,7 +199,7 @@ void nvic_enable(IRQn_Type irq);
 void nvic_disable(IRQn_Type irq);
 void nvic_check(void);
 
-#endif
+#endif // STM32H7 || STM32F4
 
 // ******************** registers ********************
 
@@ -265,6 +254,7 @@ void spi_init(void);
 bool debug_get_char(char *elem);
 void print(const char *a);
 void puth(unsigned int i);
+static void hexdump(const void *a, int l);
 static inline void puth4(unsigned int i);
 
 // ******************** usb ********************

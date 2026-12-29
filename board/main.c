@@ -129,10 +129,12 @@ static void tick_handler(void) {
 
     heartbeat_tick_counter += 1U;
 
+#ifndef STM32F4 // the comma 3 panda can't measure input voltage
     // start the siren early on power loss while engaged
     if ((safety.heartbeat_engaged || safety.heartbeat_engaged_mads) && (heartbeat_tick_counter > 2U) && (current_board->read_voltage_mV() < 6000U)) {
       siren_countdown = 3U;
     }
+#endif
 
     // siren
     current_board->set_siren((loop_counter & 1U) && (siren_enabled || (siren_countdown > 0U)));
@@ -245,9 +247,7 @@ static void tick_handler(void) {
       clock_check();
       interrupt_timer_check();
       nvic_check();
-      #ifdef STM32H7
       check_option_bytes();
-      #endif
 
       // set ignition_can to false after 2s of no CAN seen
       if (ignition_can_cnt > 2U) {
@@ -298,6 +298,8 @@ int main(void) {
   led_set(LED_RED, true);
   led_set(LED_GREEN, true);
   adc_init(ADC1);
+  // H7: configure the digital temperature sensor (stubbed out on F4 in stm32f4_config.h)
+  dts_init();
 
   // print hello
   print("\n\n\n************************ MAIN START ************************\n");
