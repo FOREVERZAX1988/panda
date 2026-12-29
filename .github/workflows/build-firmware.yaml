@@ -36,7 +36,7 @@ jobs:
           git init opendbc
           cd opendbc
           git remote add origin https://github.com/FOREVERZAX1988/opendbc.git
-          git fetch --depth 1 origin 89df8fecf5275628d78e3841bb2ccf81b11bf38f
+          git fetch --depth 1 origin 5cc07a810ad6fd99412d0ff50bbb34ceb55ff017
           git checkout --detach FETCH_HEAD
           ls opendbc/safety/declarations.h
 
