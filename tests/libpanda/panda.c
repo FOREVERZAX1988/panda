@@ -15,6 +15,7 @@ uint32_t race_hw_pending_mask = 0;
 uint32_t race_hw_timer_at[2] = {0, 0};
 uint32_t race_hw_timer_armed[2] = {0, 0};
 uint32_t race_hw_error_cnt = 0;
+bool race_hw_ok = true;
 //int safety_tx_hook(CANPacket_t *to_send) { return 1; }
 
 typedef struct harness_configuration harness_configuration;
@@ -67,6 +68,7 @@ bool race_hw_resend(uint8_t bus, uint8_t buf) {
 bool race_hw_pending(uint8_t bus, uint8_t buf) { (void)bus; return (race_hw_pending_mask & (1U << buf)) != 0U; }
 void race_hw_cancel(uint8_t bus, uint8_t buf) { (void)bus; race_hw_pending_mask &= ~(1U << buf); }
 uint32_t race_hw_errors(uint8_t bus) { (void)bus; return race_hw_error_cnt; }
+bool race_hw_bus_ok(uint8_t bus) { (void)bus; return race_hw_ok; }
 void race_hw_timer_arm(uint8_t timer, uint32_t at_us) { race_hw_timer_at[timer] = at_us; race_hw_timer_armed[timer] = 1; }
 
 // the test's bus: a race buffer's frame left the bus at now
@@ -97,6 +99,7 @@ void race_test_reset(void) {
   race_reset();
   race_hw_log_n = 0U;
   race_hw_error_cnt = 0U;
+  race_hw_ok = true;
   race_hw_pending_mask = 0U;
   race_hw_timer_armed[0] = 0U;
   race_hw_timer_armed[1] = 0U;

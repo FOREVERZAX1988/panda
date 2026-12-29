@@ -25,10 +25,10 @@
 // frame, and the sender's frame and ours follow the burst.
 //
 // Files: this one holds openpilot's frame and fires the race frame (racing, below); race_timing.h
-// measures frames and tracks schedules; race_bus_hold.h is the arbitration hold, and the guard that leaves one
-// out for the angle EPS's feedback; race_shadow.h the shadow slot; race_cal.h measures the receiver's read before
-// the race is used, and race_read.h finds it from a race being lost; race_hw.h the
-// FDCAN side; race_declarations.h what they share.
+// measures frames and tracks schedules; race_open.h finds out whether the bus is open behind the beacon;
+// race_bus_hold.h is the arbitration hold, and the guard that leaves one out for the angle EPS's feedback;
+// race_shadow.h the shadow slot; race_cal.h measures the receiver's read before the race is used, and race_read.h
+// finds it from a race being lost; race_hw.h the FDCAN side; race_declarations.h what they share.
 
 #include "board/drivers/drivers.h"
 #include "board/drivers/race_declarations.h"
@@ -201,6 +201,7 @@ static __attribute__((unused)) void race_rx_sender(const RaceSlot *slot, const C
   race_telemetry.seq += 1U;
   race_telemetry.sender_start = now - dur;
   race_telemetry.sender_end = now;
+  race_hold_age = MIN(race_hold_age + 1U, 0xFFFFU);
   if (slot->period_us != 0U) {
     // a frame the hold kept back says nothing about the sender's schedule
     race_track_update(&race_sender, now - dur, !delayed, slot->period_us);
@@ -244,12 +245,14 @@ void race_reset(void) {
   race_cal_reset();
   race_sender_dur = 0U;
   race_hold_queued = 0U;
+  race_hold_age = 0xFFFFU;
   race_hold_pause = 0U;
   race_errors_known = false;
   race_error_age = RACE_ERROR_WINDOW;
   race_error_n = 0U;
   race_guard_reset();
   race_keep_reset();
+  race_open_reset();
   EXIT_CRITICAL();
 }
 
@@ -268,6 +271,7 @@ static __attribute__((unused)) void race_rx(const RaceSlot *slot, const CANPacke
       race_rx_sender(slot, rx, bus_number, now);
     } else if ((slot->period_us != 0U) && race_is(slot, rx, bus_number, slot->beacon_addr)) {
       uint32_t start = now - race_frame_us(rx, bus_number);
+      race_open_beacon(start, race_telemetry.beacon_next, race_hold_sent, race_hold_to_beacon);
       if (race_hold_sent && race_hold_to_beacon) {
         race_hold_end(slot, now);  // the burst has the bus from here, and no hold frame follows it
       }
@@ -282,6 +286,10 @@ static __attribute__((unused)) void race_rx(const RaceSlot *slot, const CANPacke
       race_cal_echo(slot, rx);
     } else {
       // not the slot's
+    }
+    // last: nothing of the race's waits for it
+    if ((slot->period_us != 0U) && race_open_frame(slot, rx, bus_number, now)) {
+      race_cal_opened(slot);
     }
   } else {
     race_live = false;

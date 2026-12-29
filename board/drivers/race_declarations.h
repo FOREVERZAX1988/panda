@@ -28,6 +28,7 @@ bool race_hw_pending(uint8_t bus, uint8_t buf);
 void race_hw_cancel(uint8_t bus, uint8_t buf);
 void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
 uint32_t race_hw_errors(uint8_t bus);  // bus errors counted so far
+bool race_hw_bus_ok(uint8_t bus);      // the controller is neither error passive nor bus-off
 #elif defined(STM32F4)
 static inline bool race_hw_send(uint8_t bus, uint8_t buf, const CANPacket_t *pkt, bool echo) {
   (void)bus; (void)buf; (void)pkt; (void)echo;
@@ -51,6 +52,10 @@ static inline uint32_t race_hw_errors(uint8_t bus) {
   (void)bus;
   return 0U;
 }
+static inline bool race_hw_bus_ok(uint8_t bus) {
+  (void)bus;
+  return false;
+}
 #else
   // Host builds (libpanda tests): no STM32 arch is defined. libpanda/panda.c
   // implements all of these against its message-RAM stub, so declarations only.
@@ -60,6 +65,7 @@ static inline uint32_t race_hw_errors(uint8_t bus) {
   void race_hw_cancel(uint8_t bus, uint8_t buf);
   void race_hw_timer_arm(uint8_t timer, uint32_t at_us);
   uint32_t race_hw_errors(uint8_t bus);
+  bool race_hw_bus_ok(uint8_t bus);
 #endif  // STM32H7 / STM32F4 / host tests
 
 // Called by the hardware side and the USB requests.
@@ -147,7 +153,13 @@ typedef struct __attribute__((packed)) {
   uint16_t shadow_2ms;     // and over 2 ms
   uint16_t shadow_max;     // the longest, us
   uint16_t shadow_lost;    // copies not sent: the one before was still pending at the sender's next frame
+  // appended, so readers of the 176 bytes before stay right: whether the bus is open behind the beacon (race_open.h)
+  uint8_t bus_open;        // RACE_BUS_OPEN once it was found so, and the open cycles among the last 100 counted
+  // appended, so readers of the 177 bytes before stay right: a slot whose holds wait for a missed frame (hold_every)
+  uint32_t hold_spared;    // holds not run: the receiver was not behind, or the last hold was too recent
+  uint32_t echo_behind;    // echoes that showed the receiver behind our frames
 } race_telemetry_t;
+#define RACE_BUS_OPEN 0x80U
 #define RACE_CAL_NONE 0U     // nothing to measure: the slot names no echo
 #define RACE_CAL_NEEDED 1U   // not measured: starts on the sender's next frame the receiver ignores
 #define RACE_CAL_SWEEP 2U    // measuring

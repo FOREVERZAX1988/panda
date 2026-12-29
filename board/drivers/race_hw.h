@@ -100,6 +100,12 @@ uint32_t race_hw_errors(uint8_t bus) {
   return (can_number < PANDA_CAN_CNT) ? can_health[can_number].total_error_cnt : 0U;
 }
 
+// From the controller itself, one register read: can_health is only as fresh as the last error interrupt.
+bool race_hw_bus_ok(uint8_t bus) {
+  uint8_t can_number = race_can_number(bus);
+  return (can_number < PANDA_CAN_CNT) && ((CANIF_FROM_CAN_NUM(can_number)->PSR & (FDCAN_PSR_EP | FDCAN_PSR_BO)) == 0U);
+}
+
 // The microsecond timer's compare channels: CCR1 a delayed fire, CCR2 the start of a hold. Both
 // interrupts stay enabled; the handler acts only on an armed channel, so the compare match each
 // timer wrap (71 minutes) does nothing.

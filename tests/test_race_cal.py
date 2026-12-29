@@ -28,6 +28,7 @@ from panda.tests.test_race import (BEACON_US, BURST_US, CRZ_EVENTS, CRZ_INFO, EN
 
 QUEUE_US = 200   # from our frame being queued to its start on a free bus
 GAP_US = 6       # between frames
+OTHER_US = 250   # another sender's frame
 ECHO_AT = 7000   # CRZ_EVENTS, after the PCM's tick
 ECHO_EVERY = 50000  # and how often a PX2G renews the accel in it (owner's car, 2026-12-17): every 2nd or 3rd frame
 IDLE_RAW = 4095  # the radar's accel with its cruise off
@@ -58,13 +59,18 @@ class Car:
   before the radar's frame is due, in that share of the cycles, its own period `per` (None: the radar's, so it stays
   where it is against the radar's frame; another, and it drifts across it).
 
+  others: other senders' frames that lose to the radar's, ours and a hold: (addr, phase, per), each due every per us from phase
+  on and on the bus once nothing else is pending. The panda hears them.
+
   A timer armed for a time already past fires at once, as race_hw_timer_arm has it (the compare alone would not match
   until the counter came round, 71 minutes on). The race is to arm none: late_timers counts them."""
 
   def __init__(self, test, radar_phase, beacon_phase, read=1000, radar_per=PERIOD, beacon_per=PERIOD, op_per=PERIOD,
                echo_lag=3, burst_us=BURST_US, echo=True, train_us=0, echo_every=ECHO_EVERY, radar_jitter=0, seed=0, check_us=0,
-               blocks=()):
+               blocks=(), others=()):
     self.test = test
+    self.others = [{"addr": addr, "due": phase, "per": per} for addr, phase, per in others]
+    self.waiting = []        # of those, the ones due and not yet on the bus
     self.blocks = [{"lead": lead, "len": length, "share": share, "per": per or radar_per, "own": per is not None,
                     "base": radar_phase - lead, "due": radar_phase - lead} for lead, length, share, per in blocks]
     self.late_timers, self.timer_was = 0, [None, None]
@@ -169,6 +175,9 @@ class Car:
       self.meets += ours
     elif ours:
       kind, us = "ours", OURS_US
+    elif self.waiting:
+      kind, us = ("other", min(self.waiting)), OTHER_US
+      self.waiting.remove(kind[1])
     else:
       return False
     self.pending.pop(kind, None)
@@ -193,7 +202,9 @@ class Car:
       self.ours_at = None
       lib.race_test_tx_done(0, int(self.now) & 0xFFFFFFFF)
       self.drain()
-    elif isinstance(kind, tuple):
+    elif kind[0] == "other":
+      self.rx(kind[1], bytes(8))
+    elif kind[0] == "hold":
       self.holds += 1
       lib.race_test_tx_done(kind[1], int(self.now) & 0xFFFFFFFF)
       self.drain()
@@ -211,6 +222,8 @@ class Car:
         ev.append((self.radar_due, 4, "radar"))
       for b in self.blocks:
         ev.append((b["due"], 4, ("block", b)))
+      for o in self.others:
+        ev.append((o["due"], 4, ("other", o)))
       for i in (0, 1):
         if timer_armed[i]:
           at = timer_at[i]
@@ -273,6 +286,11 @@ class Car:
           self.pending["block"] = self.pending.get("block", 0) + us
         b["base"] += b["per"]
         b["due"] = b["base"] + (0 if b["own"] else self.rng.uniform(0, b["lead"]))
+      elif what[0] == "other":
+        o = what[1]
+        if o["addr"] not in self.waiting:
+          self.waiting.append(o["addr"])
+        o["due"] += o["per"]
       elif what != "free":
         timer_armed[what[1]] = 0
         (lib.race_timer_fire if what[1] == 0 else lib.race_timer_hold)()
