@@ -1,7 +1,5 @@
 #include "lladc_declarations.h"
 
-void register_set(volatile uint32_t *addr, uint32_t val, uint32_t mask);
-
 void adc_init(ADC_TypeDef *adc) {
   // VREFINT reads wrong with VBATE set
   register_set(&(ADC->CCR), ADC_CCR_TSVREFE, 0xC30000U);
@@ -34,11 +32,6 @@ static uint16_t adc_get_raw(const adc_signal_t *signal) {
 uint16_t adc_get_mV(const adc_signal_t *signal) {
   return (adc_get_raw(signal) * current_board->avdd_mV) / 4095U;
 }
-
-// F4: ADC2 shares the GPIO input channels with ADC1 and there is no DMA
-// occupancy, so the H7 "adc2 busy" gate (see board/stm32h7/lladc.h) is always
-// false here.
-static volatile bool adc2_busy = false;
 
 // ADC_SM_2, ADC_SM_3: AVDD from VREFINT has to match the board
 void adc_check(uint32_t expected_avdd_mV) {

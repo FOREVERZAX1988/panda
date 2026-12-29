@@ -39,11 +39,7 @@ static int get_health_pkt(void *dat) {
   health->safety_param_pkt = safety_setup.current_safety_param;
   health->alternative_experience_pkt = safety_setup.alternative_experience;
 
-  #ifdef STM32F4
-    health->spi_error_count_pkt = 0U;
-  #else
-    health->spi_error_count_pkt = spi_error_count;
-  #endif
+  health->spi_error_count_pkt = spi_error_count;
 
   health->fault_status_pkt = fault_status;
   health->faults_pkt = faults;
@@ -58,12 +54,8 @@ static int get_health_pkt(void *dat) {
 
   health->sound_output_level_pkt = sound_output_level;
 
-  #ifdef STM32H7
-    float temperature_encoded = (CLAMP(dts_get_temperature(), -40.0f, 214.5f) + 40.0f) + 0.5f;
-    health->temperature_pkt = (uint8_t)temperature_encoded;
-  #else
-    health->temperature_pkt = 0U;
-  #endif
+  float temperature_encoded = (CLAMP(dts_get_temperature(), -40.0f, 214.5f) + 40.0f) + 0.5f;
+  health->temperature_pkt = (uint8_t)temperature_encoded;
 
   health->controls_allowed_sp_pkt = (uint8_t)(((safety.controls_allowed || safety.controls_allowed_lateral) ? 1U : 0U) | (safety.controls_allowed ? 2U : 0U));
 

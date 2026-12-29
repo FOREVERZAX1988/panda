@@ -298,7 +298,7 @@ int main(void) {
   led_set(LED_RED, true);
   led_set(LED_GREEN, true);
   adc_init(ADC1);
-  // H7: configure the digital temperature sensor (F4 has a no-op stub)
+  // H7: configure the digital temperature sensor (stubbed out on F4 in stm32f4_config.h)
   dts_init();
 
   // print hello
