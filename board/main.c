@@ -129,10 +129,12 @@ static void tick_handler(void) {
 
     heartbeat_tick_counter += 1U;
 
+#ifndef STM32F4 // the comma 3 panda can't measure input voltage
     // start the siren early on power loss while engaged
     if ((safety.heartbeat_engaged || safety.heartbeat_engaged_mads) && (heartbeat_tick_counter > 2U) && (current_board->read_voltage_mV() < 6000U)) {
       siren_countdown = 3U;
     }
+#endif
 
     // siren
     current_board->set_siren((loop_counter & 1U) && (siren_enabled || (siren_countdown > 0U)));
