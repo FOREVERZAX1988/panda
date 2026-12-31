@@ -3,7 +3,11 @@
 
 #include "board/drivers/drivers.h"
 #include "opendbc/safety/ignition.h"
-#include "board/drivers/race.h"
+#ifdef STM32F4
+  #include "board/drivers/race_none.h"
+#else
+  #include "board/drivers/race.h"
+#endif
 
 uint32_t safety_tx_blocked = 0;
 uint32_t safety_rx_invalid = 0;
